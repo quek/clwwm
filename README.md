@@ -124,6 +124,13 @@ Mod を使うキーバインドはコンポジタが先に処理するので、I
 - C のコールバックは `dispatch-listener` ひとつだけ。listener のアドレスから Lisp のクロージャを引く。
 - wlroots の enum は grovel で取る (0.19 では `WLR_SCENE_NODE_ROOT` がなく値がずれるなど、手書きは危ない)。
 
+## トラブルシューティング
+
+- 実機で画面が出ないとき: `CLWWM_DEBUG=1 clwwm 2>&1 | tee /tmp/clwwm.log` で wlroots のデバッグログを取る。
+  出力の追加 / 削除は `clwwm: output NAME added|removed` として通常ログにも出る。
+- NVIDIA (プロプライエタリ) で表示が乱れる場合は、wlroots の環境変数
+  `WLR_NO_HARDWARE_CURSORS=1` / `WLR_DRM_NO_ATOMIC=1` / `WLR_DRM_NO_MODIFIERS=1` を試す。
+
 ## 既知の制限
 
 - ウィンドウはプライマリ出力 (最初の出力) だけに配置する。複数モニタの扱いは未対応。

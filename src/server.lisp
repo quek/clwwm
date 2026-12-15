@@ -153,7 +153,8 @@
   (cffi:foreign-funcall "setenv" :string name :string value :int 1 :int))
 
 (defun main ()
-  (wlr-log-init 2 (cffi:null-pointer))
+  ;; CLWWM_DEBUG=1 で wlroots のデバッグログ (DRM のコミット / page-flip など) も出す
+  (wlr-log-init (if (sb-ext:posix-getenv "CLWWM_DEBUG") 3 2) (cffi:null-pointer))
   (decide-mod)
   (install-default-bindings)
   (load-user-config)
