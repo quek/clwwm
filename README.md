@@ -62,8 +62,8 @@ NixOS でセッションとして使う例:
 
 | キー | 動作 |
 |---|---|
-| `Mod+Return` | ターミナル (`*terminal*`、既定 foot) |
-| `Mod+d` | ランチャー (`*launcher*`、既定 fuzzel) |
+| `Mod+Return` | ターミナル (`*terminal*`、既定 ghostty) |
+| `Mod+d` | ランチャー (`*launcher*`、既定は Noctalia のランチャーパネル) |
 | `Mod+Shift+q` | ウィンドウを閉じる |
 | `Mod+Shift+e` | 終了 |
 | `Mod+j` / `Mod+k` / `Mod+Tab` | フォーカス移動 |

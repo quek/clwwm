@@ -4,8 +4,8 @@
 (in-package #:clwwm)
 
 ;;; ---------------------------------------------------------------- 設定値
-(defvar *terminal* "foot")
-(defvar *launcher* "fuzzel")
+(defvar *terminal* "ghostty")
+(defvar *launcher* "noctalia msg panel-toggle launcher")
 (defvar *gap* 8)
 (defvar *border* 2)
 (defvar *mfact* 0.55)
