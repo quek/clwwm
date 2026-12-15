@@ -1,0 +1,22 @@
+;;;; 使い方: sbcl --script scripts/swank-eval.lisp [PORT] '(form)'
+;;;; 稼働中の clwwm の Swank に接続して FORM を評価し、出力と値を表示する。
+(require :sb-bsd-sockets)
+(let* ((args (cdr sb-ext:*posix-argv*))
+       (port (if (cdr args) (parse-integer (first args)) 4005))
+       (form (car (last args)))
+       (sock (make-instance 'sb-bsd-sockets:inet-socket :type :stream :protocol :tcp)))
+  (sb-bsd-sockets:socket-connect sock #(127 0 0 1) port)
+  (let ((s (sb-bsd-sockets:socket-make-stream sock :input t :output t :buffering :full
+                                                    :element-type 'character :external-format :utf-8)))
+    (flet ((send (str)
+             (let ((len (length (sb-ext:string-to-octets str :external-format :utf-8))))
+               (format s "~6,'0x~a" len str) (finish-output s)))
+           (recv ()
+             (let* ((hdr (make-string 6)))
+               (read-sequence hdr s)
+               (let* ((n (parse-integer hdr :radix 16)) (buf (make-string n)))
+                 (read-sequence buf s) buf))))
+      (send (format nil "(:emacs-rex (swank:eval-and-grab-output ~s) \"CLWWM\" t 1)" form))
+      (loop for msg = (recv)
+            when (and (>= (length msg) 8) (string= "(:return" msg :end2 8))
+              do (write-string msg) (terpri) (return)))))

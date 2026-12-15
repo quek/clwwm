@@ -1,0 +1,129 @@
+# clwwm
+
+Common Lisp (SBCL) で書いた Wayland コンポジタ / ウィンドウマネージャ。
+[wlroots](https://gitlab.freedesktop.org/wlroots/wlroots) 0.19 を CFFI で呼び、WM のロジックはすべて Lisp にある。
+実行中に Swank (SLIME) の REPL から状態を観察・変更でき、ソースの再読み込みもコンポジタを止めずにできる。
+
+## できること
+
+- タイル配置 (マスター/スタック、モノクル、フローティング)、ワークスペース 9 枚、フルスクリーン
+- Mod+マウスドラッグでの移動・リサイズ、フォーカス追従、クリックでフォーカス
+- キーバインド / ウィンドウルール / 起動フックを Lisp で設定 (`~/.config/clwwm/init.lisp`)
+- Swank REPL (既定 `127.0.0.1:4005`)。評価はコンポジタのメインスレッド上で行われる
+- プロトコル: xdg-shell、xdg-decoration (サーバ側)、layer-shell (waybar / fuzzel / swaybg 等)、
+  xdg-output、primary-selection、data-control (wl-clipboard)、wp-cursor-shape、viewporter、
+  single-pixel-buffer、screencopy (grim)、virtual keyboard / pointer (wtype / wlrctl)、DnD
+- ネスト実行 (開発用) と実機 (DRM/libinput、`Ctrl+Alt+F1..F12` で VT 切替)
+
+## 使い方
+
+### 開発 (ネスト実行)
+
+```sh
+nix develop            # SBCL + wlroots + 必要なライブラリ
+./run.sh               # いまの Wayland/X11 セッションの中にウィンドウとして起動
+```
+
+ネスト実行のときの Mod は **Alt** (ホストの Super と衝突しないため)。実機では **Super**。
+`CLWWM_MOD=alt|logo` で上書きできる。
+
+起動したら、別の端末から:
+
+```sh
+WAYLAND_DISPLAY=wayland-0 foot          # クライアントを繋ぐ
+sbcl --script scripts/swank-eval.lisp 4005 '(with-output-to-string (*standard-output*) (windows))'
+```
+
+Emacs なら `M-x slime-connect RET localhost RET 4005`、パッケージは `clwwm`。
+ソースを書き換えたら REPL で `(clwwm::reload)` (既定では `Mod+Shift+r` に設定例あり)。状態は保たれる。
+
+### パッケージ / NixOS
+
+```sh
+nix build              # ./result/bin/clwwm (SBCL コアの実行ファイル)
+nix run . -- --help
+```
+
+NixOS でセッションとして使う例:
+
+```nix
+{
+  inputs.clwwm.url = "path:/home/you/dev/clwwm";   # もしくは git の URL
+  # ...
+  services.displayManager.sessionPackages = [ inputs.clwwm.packages.x86_64-linux.default ];
+  # greetd / tuigreet などを使う場合は command = "clwwm"
+}
+```
+
+## 既定のキーバインド
+
+`Mod` = Alt (ネスト) / Super (実機)
+
+| キー | 動作 |
+|---|---|
+| `Mod+Return` | ターミナル (`*terminal*`、既定 foot) |
+| `Mod+d` | ランチャー (`*launcher*`、既定 fuzzel) |
+| `Mod+Shift+q` | ウィンドウを閉じる |
+| `Mod+Shift+e` | 終了 |
+| `Mod+j` / `Mod+k` / `Mod+Tab` | フォーカス移動 |
+| `Mod+Shift+j` / `Mod+Shift+k` | ウィンドウの入れ替え |
+| `Mod+Shift+Return` | マスターにする (zoom) |
+| `Mod+h` / `Mod+l` | マスター幅 −/+ |
+| `Mod+i` / `Mod+o` | マスター数 +/− |
+| `Mod+space` | レイアウト切替 (tile → monocle → float) |
+| `Mod+f` | フルスクリーン |
+| `Mod+Shift+space` | フローティング切替 |
+| `Mod+1..9` / `Mod+Shift+1..9` | ワークスペース表示 / ウィンドウを送る |
+| `Mod+左ドラッグ` / `Mod+右ドラッグ` | 移動 / リサイズ (フローティングになる) |
+
+## 設定
+
+`~/.config/clwwm/init.lisp` (または `-c FILE` / `CLWWM_CONFIG`)。`examples/init.lisp` を参照。
+パッケージ `clwwm` の中で評価されるので、主な関数と変数はそのまま使える:
+
+- 変数: `*terminal*` `*launcher*` `*gap*` `*border*` `*mfact*` `*nmaster*` `*layout*`
+  `*focus-follows-mouse*` `*background-color*` `*border-color-focused*` `*xkb-layout*` ...
+- 関数: `bind` `unbind` `spawn` `add-rule` `arrange` `focus-window` `view-workspace`
+  `send-to-workspace` `toggle-floating` `quit` `windows`(一覧表示)
+- フック: `*startup-hooks*` (起動後) `*map-hooks*` (ウィンドウ表示時)
+
+## 構成
+
+| ファイル | 内容 |
+|---|---|
+| `src/grovel-constants.txt` → `src/grovel.lisp` | C 構造体のオフセット/enum。`scripts/regen-grovel.sh` で再生成 |
+| `src/ffi.lisp` | libwayland / wlroots / xkbcommon の CFFI 宣言 |
+| `src/listener.lisp` | `wl_listener` を Lisp クロージャに結びつける (`container_of` 不要) |
+| `src/wm.lisp` | 状態、タイル配置、フォーカス、ワークスペース、キーバインド |
+| `src/input.lisp` | seat、キーボード、ポインタ、マウスグラブ、DnD |
+| `src/layer.lisp` | layer-shell、ポップアップ |
+| `src/server.lisp` | 出力、xdg-shell、装飾、起動 `main` |
+| `src/repl.lisp` | Swank (メインスレッドで評価)、設定ファイル、`reload` |
+| `src/toplevel.lisp` | 実行ファイルのエントリポイントと CLI |
+
+### 設計メモ
+
+- 状態は特殊変数 (`*windows*` `*focused*` `*ws*` …)。REPL から直接見て、直接直せる。
+- Swank は `:fd-handler` 方式。wl のイベントループ上の 10ms タイマから `serve-event` を回すので、
+  REPL からの評価が Wayland と同じスレッドで走り、wlroots を安全に呼べる。
+- C のコールバックは `dispatch-listener` ひとつだけ。listener のアドレスから Lisp のクロージャを引く。
+- wlroots の enum は grovel で取る (0.19 では `WLR_SCENE_NODE_ROOT` がなく値がずれるなど、手書きは危ない)。
+
+## 既知の制限
+
+- ウィンドウはプライマリ出力 (最初の出力) だけに配置する。複数モニタの扱いは未対応。
+- GPU を使うクライアントは wlroots (GLES2 / dmabuf) 任せ。Vulkan レンダラは未検証。
+- 実機 (DRM) バックエンドは未テスト。開発はネスト実行で行っている。
+- XWayland 未対応。
+- Swank は 127.0.0.1 に認証なしで待ち受ける。マルチユーザ環境では `--no-swank` を使うこと。
+- virtual-keyboard / screencopy / data-control は任意のクライアントに公開している (ロックダウンなし)。
+
+## テスト
+
+ネスト実行したコンポジタに、wtype / wlrctl / grim で外から入力を与え、Swank で状態を確認する:
+
+```sh
+nix shell nixpkgs#foot nixpkgs#grim nixpkgs#wtype nixpkgs#wlrctl -c ./run.sh &
+WAYLAND_DISPLAY=wayland-0 wtype -M alt -k Return -m alt         # Mod+Return
+WAYLAND_DISPLAY=wayland-0 grim shot.png                          # 画面を撮る
+```

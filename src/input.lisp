@@ -1,0 +1,318 @@
+;;;; 入力: seat / キーボード / ポインタ / マウスによる移動・リサイズ
+(in-package #:clwwm)
+
+(defvar *cursor* nil)
+(defvar *xcursor-manager* nil)
+(defvar *xkb-context* nil)
+(defvar *keyboards* '())
+(defvar *pointer-count* 0)
+(defvar *swallowed-keys* '() "束縛で処理済みのキー (対応する release も握りつぶす)")
+
+;; XKB 設定。設定ファイルから setf できる (NIL なら環境変数 XKB_DEFAULT_* / 既定)
+(defvar *xkb-rules* nil)
+(defvar *xkb-model* nil)
+(defvar *xkb-layout* nil)
+(defvar *xkb-variant* nil)
+(defvar *xkb-options* nil)
+(defvar *repeat-rate* 25)
+(defvar *repeat-delay* 600)
+
+(defconstant +btn-left+ #x110)
+(defconstant +btn-right+ #x111)
+;; wl_keyboard.key_state / wl_pointer.button_state
+(defconstant +state-released+ 0)
+(defconstant +state-pressed+ 1)
+;; wp_cursor_shape_manager_v1 の公開バージョン
+(defconstant +cursor-shape-version+ 1)
+
+;;; ---------------------------------------------------------------- seat
+(defun update-capabilities ()
+  (wlr-seat-set-capabilities
+   *seat* (logior (if (plusp *pointer-count*) 1 0)
+                  (if *keyboards* 2 0))))
+
+(defun make-keymap ()
+  (let ((names (cffi:foreign-alloc :pointer :count 5 :initial-element (cffi:null-pointer)))
+        (strings '()))
+    (unwind-protect
+         (progn
+           (loop for v in (list *xkb-rules* *xkb-model* *xkb-layout* *xkb-variant* *xkb-options*)
+                 for i from 0
+                 when v do (let ((s (cffi:foreign-string-alloc v)))
+                             (push s strings)
+                             (setf (cffi:mem-aref names :pointer i) s)))
+           (xkb-keymap-new-from-names *xkb-context* names 0))
+      (mapc #'cffi:foreign-string-free strings)
+      (cffi:foreign-free names))))
+
+(defun add-keyboard (dev &key virtual)
+  "VIRTUAL なキーボード (wtype 等) は、クライアントが自分でキーマップを設定する。"
+  (let ((kb dev)) ; wlr_keyboard の先頭は wlr_input_device
+    (unless virtual
+      (let ((keymap (make-keymap)))
+        (wlr-keyboard-set-keymap kb keymap)
+        (xkb-keymap-unref keymap))
+      (wlr-keyboard-set-repeat-info kb *repeat-rate* *repeat-delay*))
+    (listen-until-destroy
+     (sig dev +off-input-device-destroy+)
+     (list (cons (sig kb +off-keyboard-modifiers-signal+)
+                 (fn0 (wlr-seat-set-keyboard *seat* kb)
+                      (wlr-seat-keyboard-notify-modifiers
+                       *seat* (cffi:inc-pointer kb +off-keyboard-modifiers+))))
+           (cons (sig kb +off-keyboard-key+)
+                 (lambda (event) (handle-key kb event))))
+     (lambda ()
+       (setf *keyboards* (remove kb *keyboards* :test #'cffi:pointer-eq))
+       (update-capabilities)))
+    (wlr-seat-set-keyboard *seat* kb)
+    (push kb *keyboards*)
+    (update-capabilities)))
+
+(defun add-pointer (dev)
+  (wlr-cursor-attach-input-device *cursor* dev)
+  (incf *pointer-count*)
+  (listen-until-destroy (sig dev +off-input-device-destroy+) '()
+                        (lambda ()
+                          (decf *pointer-count*)
+                          (update-capabilities)))
+  (update-capabilities))
+
+(defun handle-new-input (dev)
+  (case (cffi:mem-ref dev :int +off-input-device-type+)
+    (#.+input-device-keyboard+ (add-keyboard dev))
+    (#.+input-device-pointer+ (add-pointer dev))
+    (t nil)))
+
+;;; ---------------------------------------------------------------- キーボード
+(defun key-base-keysym (kb xkb-key)
+  "修飾なし (level 0) の keysym。キーマップ未設定なら 0。"
+  (let ((state (cffi:mem-ref kb :pointer +off-keyboard-xkb-state+))
+        (keymap (cffi:mem-ref kb :pointer +off-keyboard-keymap+)))
+    (if (or (cffi:null-pointer-p state) (cffi:null-pointer-p keymap))
+        0
+        (let ((layout (xkb-state-key-get-layout state xkb-key)))
+          (cffi:with-foreign-object (out :pointer)
+            (let ((n (xkb-keymap-key-get-syms-by-level keymap xkb-key layout 0 out)))
+              (if (plusp n)
+                  (xkb-keysym-to-lower (cffi:mem-ref (cffi:mem-ref out :pointer) :uint32))
+                  0)))))))
+
+(defun handle-vt-switch (mods sym)
+  "Ctrl+Alt+F1..F12 で VT 切り替え (DRM バックエンドのみ)。"
+  (when (and *session* (not (cffi:null-pointer-p *session*))
+             (= (logand mods (logior +mod-ctrl+ +mod-alt+)) (logior +mod-ctrl+ +mod-alt+))
+             (<= #xffbe sym #xffc9))
+    (wlr-session-change-vt *session* (1+ (- sym #xffbe)))
+    t))
+
+(defun handle-key (kb event)
+  (let* ((time (cffi:mem-ref event :uint32 +off-key-event-time+))
+         (keycode (cffi:mem-ref event :uint32 +off-key-event-keycode+))
+         (state (cffi:mem-ref event :int +off-key-event-state+))
+         (handled nil))
+    (cond
+      ((= state +state-pressed+)
+       (let* ((mods (wlr-keyboard-get-modifiers kb))
+              (sym (key-base-keysym kb (+ keycode 8))))
+         (when (or (handle-vt-switch mods sym) (dispatch-binding mods sym))
+           (setf handled t)
+           (pushnew keycode *swallowed-keys*))))
+      (t
+       (when (member keycode *swallowed-keys*)
+         (setf *swallowed-keys* (remove keycode *swallowed-keys*)
+               handled t))))
+    (unless handled
+      (wlr-seat-set-keyboard *seat* kb)
+      (wlr-seat-keyboard-notify-key *seat* time keycode state))))
+
+(defun mod-held-p ()
+  (let ((kb (wlr-seat-get-keyboard *seat*)))
+    (and (not (cffi:null-pointer-p kb))
+         (logtest (wlr-keyboard-get-modifiers kb) *mod*))))
+
+;;; ---------------------------------------------------------------- ヒットテスト
+(defun cursor-pos ()
+  (values (cffi:mem-ref *cursor* :double +off-cursor-x+)
+          (cffi:mem-ref *cursor* :double +off-cursor-y+)))
+
+(defun desktop-at (lx ly)
+  "(values win surface sx sy)。何もなければ NIL。"
+  (cffi:with-foreign-objects ((nx :double) (ny :double))
+    (let ((node (wlr-scene-node-at *scene* lx ly nx ny)))
+      (when (and node (not (cffi:null-pointer-p node))
+                 (= (cffi:mem-ref node :int 0) +scene-node-buffer+))
+        (let* ((sb (wlr-scene-buffer-from-node node))
+               (ss (wlr-scene-surface-try-from-buffer sb)))
+          (unless (cffi:null-pointer-p ss)
+            (let ((surface (cffi:mem-ref ss :pointer +off-scene-surface-surface+))
+                  (win nil)
+                  (p (cffi:mem-ref node :pointer +off-node-parent+)))
+              (loop until (or win (cffi:null-pointer-p p))
+                    do (setf win (gethash (cffi:pointer-address p) *container-table*))
+                       (setf p (cffi:mem-ref p :pointer +off-node-parent+)))
+              (values win surface
+                      (cffi:mem-ref nx :double) (cffi:mem-ref ny :double)))))))))
+
+(defun window-at-cursor ()
+  (multiple-value-bind (cx cy) (cursor-pos)
+    (values (desktop-at cx cy))))
+
+;;; ---------------------------------------------------------------- ポインタ
+(defvar *cursor-image* nil "最後に設定したカーソル名 (同じ名前を毎モーション設定しないため)")
+
+(defun set-cursor-image (name)
+  (unless (equal name *cursor-image*)
+    (setf *cursor-image* name)
+    (wlr-cursor-set-xcursor *cursor* *xcursor-manager* name)))
+
+(defun begin-grab (w mode)
+  (when (and w (win-mapped w) (visible-p w) (not (win-fullscreen w)))
+    (multiple-value-bind (cx cy) (cursor-pos)
+      (unless (win-floating w) (setf (win-floating w) t))
+      (setf *grab* (make-grab :mode mode :win w
+                              :dx (- cx (win-x w)) :dy (- cy (win-y w))
+                              :start (cons cx cy)
+                              :geo (list (win-x w) (win-y w) (win-w w) (win-h w))))
+      (focus-window w)
+      (wlr-seat-pointer-notify-clear-focus *seat*)
+      (set-cursor-image (if (eq mode :move) "grabbing" "se-resize"))
+      (arrange))))
+
+(defun end-grab ()
+  (setf *grab* nil)
+  (set-cursor-image "default"))
+
+(defvar *drag-icon* nil "ドラッグ中のアイコンの scene tree")
+
+(defun update-drag-icon ()
+  (when *drag-icon*
+    (multiple-value-bind (cx cy) (cursor-pos)
+      (wlr-scene-node-set-position *drag-icon* (round cx) (round cy)))))
+
+(defun process-cursor-motion (time)
+  (update-drag-icon)
+  (multiple-value-bind (cx cy) (cursor-pos)
+    (case (and *grab* (grab-mode *grab*))
+      (:move
+       (let ((w (grab-win *grab*)))
+         (when (win-mapped w)
+           (set-geometry w (round (- cx (grab-dx *grab*))) (round (- cy (grab-dy *grab*)))
+                         (win-w w) (win-h w)))))
+      (:resize
+       (let ((w (grab-win *grab*)))
+         (when (win-mapped w)
+           (destructuring-bind (gx gy gw gh) (grab-geo *grab*)
+             (set-geometry w gx gy
+                           (max 120 (round (+ gw (- cx (car (grab-start *grab*))))))
+                           (max 80 (round (+ gh (- cy (cdr (grab-start *grab*)))))))))))
+      (t
+       (multiple-value-bind (w surface sx sy) (desktop-at cx cy)
+         (cond
+           ((null surface)
+            (set-cursor-image "default")
+            (wlr-seat-pointer-notify-clear-focus *seat*))
+           (t
+            (wlr-seat-pointer-notify-enter *seat* surface sx sy)
+            (wlr-seat-pointer-notify-motion *seat* time sx sy)))
+         (when (and w *focus-follows-mouse* (not (eq w *focused*)) (visible-p w))
+           (focus-window w)))))))
+
+(defun handle-cursor-button (event)
+  (let ((time (cffi:mem-ref event :uint32 +off-button-event-time+))
+        (button (cffi:mem-ref event :uint32 +off-button-event-button+))
+        (state (cffi:mem-ref event :int +off-button-event-state+)))
+    (cond
+      ((= state +state-released+)
+       (if *grab*
+           (end-grab)
+           (wlr-seat-pointer-notify-button *seat* time button state)))
+      (t
+       (let ((w (window-at-cursor)))
+         (if (and w (mod-held-p) (or (= button +btn-left+) (= button +btn-right+)))
+             (begin-grab w (if (= button +btn-left+) :move :resize))
+             (progn
+               (wlr-seat-pointer-notify-button *seat* time button state)
+               (when (and w (visible-p w)) (focus-window w)))))))))
+
+(defun handle-cursor-axis (event)
+  (wlr-seat-pointer-notify-axis
+   *seat*
+   (cffi:mem-ref event :uint32 +off-axis-event-time+)
+   (cffi:mem-ref event :int +off-axis-event-orientation+)
+   (cffi:mem-ref event :double +off-axis-event-delta+)
+   (cffi:mem-ref event :int32 +off-axis-event-delta-discrete+)
+   (cffi:mem-ref event :int +off-axis-event-source+)
+   (cffi:mem-ref event :int +off-axis-event-relative-direction+)))
+
+(defun setup-cursor ()
+  (setf *cursor* (wlr-cursor-create))
+  (wlr-cursor-attach-output-layout *cursor* *output-layout*)
+  (setf *xcursor-manager* (wlr-xcursor-manager-create (cffi:null-pointer) 24))
+  (add-listener (sig *cursor* +off-cursor-motion+)
+                (lambda (e)
+                  (wlr-cursor-move *cursor* (cffi:mem-ref e :pointer +off-motion-event-pointer+)
+                                   (cffi:mem-ref e :double +off-motion-event-dx+)
+                                   (cffi:mem-ref e :double +off-motion-event-dy+))
+                  (process-cursor-motion (cffi:mem-ref e :uint32 +off-motion-event-time+))))
+  (add-listener (sig *cursor* +off-cursor-motion-absolute+)
+                (lambda (e)
+                  (wlr-cursor-warp-absolute *cursor* (cffi:mem-ref e :pointer +off-abs-event-pointer+)
+                                            (cffi:mem-ref e :double +off-abs-event-x+)
+                                            (cffi:mem-ref e :double +off-abs-event-y+))
+                  (process-cursor-motion (cffi:mem-ref e :uint32 +off-abs-event-time+))))
+  (add-listener (sig *cursor* +off-cursor-button+) #'handle-cursor-button)
+  (add-listener (sig *cursor* +off-cursor-axis+) #'handle-cursor-axis)
+  (add-listener (sig *cursor* +off-cursor-frame+)
+                (lambda (e) (declare (ignore e)) (wlr-seat-pointer-notify-frame *seat*)))
+  ;; クライアントからのカーソル画像・クリップボード要求
+  (add-listener (sig *seat* +off-seat-request-set-cursor+)
+                (lambda (e)
+                  (when (and (null *grab*)
+                             (cffi:pointer-eq
+                              (cffi:mem-ref e :pointer +off-set-cursor-event-client+)
+                              (cffi:mem-ref *seat* :pointer +off-seat-focused-client+)))
+                    (setf *cursor-image* nil) ; クライアントの画像に置き換わる
+                    (wlr-cursor-set-surface
+                     *cursor* (cffi:mem-ref e :pointer +off-set-cursor-event-surface+)
+                     (cffi:mem-ref e :int32 +off-set-cursor-event-hotspot-x+)
+                     (cffi:mem-ref e :int32 +off-set-cursor-event-hotspot-y+)))))
+  (add-listener (sig *seat* +off-seat-request-set-selection+)
+                (lambda (e)
+                  (wlr-seat-set-selection
+                   *seat* (cffi:mem-ref e :pointer +off-set-selection-event-source+)
+                   (cffi:mem-ref e :uint32 +off-set-selection-event-serial+))))
+  (add-listener (sig *seat* +off-seat-request-set-primary-selection+)
+                (lambda (e)
+                  (wlr-seat-set-primary-selection
+                   *seat* (cffi:mem-ref e :pointer +off-set-primary-event-source+)
+                   (cffi:mem-ref e :uint32 +off-set-primary-event-serial+))))
+  ;; ドラッグ&ドロップ
+  (add-listener (sig *seat* +off-seat-request-start-drag+)
+                (lambda (e)
+                  (let ((drag (cffi:mem-ref e :pointer +off-start-drag-event-drag+))
+                        (serial (cffi:mem-ref e :uint32 +off-start-drag-event-serial+)))
+                    (if (wlr-seat-validate-pointer-grab-serial
+                         *seat* (cffi:mem-ref e :pointer +off-start-drag-event-origin+) serial)
+                        (wlr-seat-start-pointer-drag *seat* drag serial)
+                        (let ((source (cffi:mem-ref drag :pointer +off-drag-source+)))
+                          (unless (cffi:null-pointer-p source)
+                            (wlr-data-source-destroy source)))))))
+  (add-listener (sig *seat* +off-seat-start-drag+)
+                (lambda (drag)
+                  (let ((icon (cffi:mem-ref drag :pointer +off-drag-icon+)))
+                    (unless (cffi:null-pointer-p icon)
+                      (let ((tree (wlr-scene-drag-icon-create (aref *layer-trees* +tree-overlay+) icon)))
+                        (setf *drag-icon* tree)
+                        (update-drag-icon)
+                        (listen-until-destroy (sig icon +off-drag-icon-destroy+) '()
+                                              (lambda () (setf *drag-icon* nil))))))))
+  ;; wp_cursor_shape_v1 (GTK4 / Qt6 などが使う)
+  (add-listener (sig (wlr-cursor-shape-manager-v1-create *display* +cursor-shape-version+) +off-cursor-shape-manager-request+)
+                (lambda (e)
+                  (when (and (null *grab*)
+                             (cffi:pointer-eq
+                              (cffi:mem-ref e :pointer +off-cursor-shape-event-client+)
+                              (cffi:mem-ref *seat* :pointer +off-seat-focused-client+)))
+                    (set-cursor-image
+                     (wlr-cursor-shape-v1-name (cffi:mem-ref e :int +off-cursor-shape-event-shape+))))))
+  (set-cursor-image "default"))

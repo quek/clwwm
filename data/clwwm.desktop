@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=clwwm
+Comment=Common Lisp Wayland compositor
+Exec=clwwm
+Type=Application
+DesktopNames=clwwm
