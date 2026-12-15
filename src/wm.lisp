@@ -4,7 +4,7 @@
 (in-package #:clwwm)
 
 ;;; ---------------------------------------------------------------- 設定値
-(defvar *terminal* "ghostty")
+(defvar *terminal* "ghostty --gtk-single-instance=false")
 (defvar *launcher* "noctalia msg panel-toggle launcher")
 (defvar *gap* 8)
 (defvar *border* 2)

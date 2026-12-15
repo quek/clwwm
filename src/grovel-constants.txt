@@ -152,3 +152,7 @@
 +off-ipopup-surface+|offsetof(struct wlr_input_popup_surface_v2, surface)
 +off-ipopup-destroy+|offsetof(struct wlr_input_popup_surface_v2, events.destroy)
 +off-imgrab-destroy+|offsetof(struct wlr_input_method_keyboard_grab_v2, events.destroy)
++off-output-name+|offsetof(struct wlr_output, name)
++off-output-width+|offsetof(struct wlr_output, width)
++off-output-height+|offsetof(struct wlr_output, height)
++off-output-refresh+|offsetof(struct wlr_output, refresh)
