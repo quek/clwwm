@@ -12,7 +12,8 @@ Common Lisp (SBCL) で書いた Wayland コンポジタ / ウィンドウマネ�
 - Swank REPL (既定 `127.0.0.1:4005`)。評価はコンポジタのメインスレッド上で行われる
 - プロトコル: xdg-shell、xdg-decoration (サーバ側)、layer-shell (waybar / fuzzel / swaybg 等)、
   xdg-output、primary-selection、data-control (wl-clipboard)、wp-cursor-shape、viewporter、
-  single-pixel-buffer、screencopy (grim)、virtual keyboard / pointer (wtype / wlrctl)、DnD
+  single-pixel-buffer、screencopy (grim)、virtual keyboard / pointer (wtype / wlrctl)、DnD、
+  text-input-v3 / input-method-v2 (fcitx5 などによる日本語入力。[後述](#日本語入力))
 - ネスト実行 (開発用) と実機 (DRM/libinput、`Ctrl+Alt+F1..F12` で VT 切替)
 
 ## 使い方
@@ -87,6 +88,19 @@ NixOS でセッションとして使う例:
   `send-to-workspace` `toggle-floating` `quit` `windows`(一覧表示)
 - フック: `*startup-hooks*` (起動後) `*map-hooks*` (ウィンドウ表示時)
 
+## 日本語入力
+
+fcitx5 (+ fcitx5-mozc など) を使う。コンポジタは text-input-v3 (アプリ側) と input-method-v2 (IME 側) を中継し、
+IME が取ったキーボードグラブにキーを流し、候補窓を入力位置の下に出す。
+
+1. NixOS なら `i18n.inputMethod = { enable = true; type = "fcitx5"; fcitx5.waylandFrontend = true; fcitx5.addons = [ pkgs.fcitx5-mozc ]; };`
+2. 起動時に fcitx5 を立ち上げる。`init.lisp` に `(push (lambda () (spawn "fcitx5 -d")) *startup-hooks*)`
+3. アプリ側は text-input-v3 を使うもの (foot、Firefox、GTK4 など) がそのまま動く。
+   GTK3 / Qt は `GTK_IM_MODULE=wayland` / `QT_IM_MODULE=wayland` (または `fcitx`) を設定する。
+
+Mod を使うキーバインドはコンポジタが先に処理するので、IME のトリガーキーに Mod 付きの組み合わせは使えない。
+(ネスト実行の Mod は Alt なので、Alt 系のトリガーは使えない)
+
 ## 構成
 
 | ファイル | 内容 |
@@ -95,6 +109,7 @@ NixOS でセッションとして使う例:
 | `src/ffi.lisp` | libwayland / wlroots / xkbcommon の CFFI 宣言 |
 | `src/listener.lisp` | `wl_listener` を Lisp クロージャに結びつける (`container_of` 不要) |
 | `src/wm.lisp` | 状態、タイル配置、フォーカス、ワークスペース、キーバインド |
+| `src/ime.lisp` | text-input-v3 ⇄ input-method-v2 の中継、IME のキーボードグラブ、候補窓 |
 | `src/input.lisp` | seat、キーボード、ポインタ、マウスグラブ、DnD |
 | `src/layer.lisp` | layer-shell、ポップアップ |
 | `src/server.lisp` | 出力、xdg-shell、装飾、起動 `main` |
@@ -116,7 +131,10 @@ NixOS でセッションとして使う例:
 - 実機 (DRM) バックエンドは未テスト。開発はネスト実行で行っている。
 - XWayland 未対応。
 - Swank は 127.0.0.1 に認証なしで待ち受ける。マルチユーザ環境では `--no-swank` を使うこと。
-- virtual-keyboard / screencopy / data-control は任意のクライアントに公開している (ロックダウンなし)。
+- virtual-keyboard / screencopy / data-control / input-method は任意のクライアントに公開している (ロックダウンなし)。
+  input-method を悪意あるクライアントが取ると、キー入力を横取りできる。
+- 日本語入力は fcitx5 + mozc で、未確定文字列・候補窓・変換・確定までネスト実行で確認した。
+  実機のキーボードでのトリガーキー (全角/半角 など) と、GTK / Qt アプリでの確認は未了。
 
 ## テスト
 

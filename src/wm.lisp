@@ -230,7 +230,8 @@
                        ((focused-or-nil) (win-surface *focused*)))))
     (if surface
         (keyboard-enter surface)
-        (wlr-seat-keyboard-notify-clear-focus *seat*))))
+        (wlr-seat-keyboard-notify-clear-focus *seat*))
+    (ime-focus-changed surface)))
 
 (defun refocus ()
   "可視ウィンドウのうち直近のものにフォーカスを移す。"

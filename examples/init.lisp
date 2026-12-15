@@ -20,6 +20,9 @@
 ;; (setf *xkb-options* "ctrl:nocaps")
 ;; (setf *repeat-rate* 30 *repeat-delay* 400)
 
+;;; --- 日本語入力 (fcitx5)。アプリの text-input と IME はコンポジタが中継する
+;; (push (lambda () (spawn "fcitx5 -d")) *startup-hooks*)
+
 ;;; --- キーバインド ("Mod" は Alt (ネスト時) か Super (実機))
 (bind "Mod+b" (lambda () (spawn "firefox")))
 (bind "Mod+Shift+r" #'reload)                       ; ソース再読み込み (開発時)

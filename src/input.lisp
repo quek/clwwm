@@ -48,6 +48,8 @@
 (defun add-keyboard (dev &key virtual)
   "VIRTUAL なキーボード (wtype 等) は、クライアントが自分でキーマップを設定する。"
   (let ((kb dev)) ; wlr_keyboard の先頭は wlr_input_device
+    (when virtual
+      (ime-keyboard-added kb (wl-resource-get-client (cffi:mem-ref kb :pointer +off-vkbd-resource+))))
     (unless virtual
       (let ((keymap (make-keymap)))
         (wlr-keyboard-set-keymap kb keymap)
@@ -56,12 +58,14 @@
     (listen-until-destroy
      (sig dev +off-input-device-destroy+)
      (list (cons (sig kb +off-keyboard-modifiers-signal+)
-                 (fn0 (wlr-seat-set-keyboard *seat* kb)
-                      (wlr-seat-keyboard-notify-modifiers
-                       *seat* (cffi:inc-pointer kb +off-keyboard-modifiers+))))
+                 (fn0 (unless (ime-handle-modifiers kb)
+                        (wlr-seat-set-keyboard *seat* kb)
+                        (wlr-seat-keyboard-notify-modifiers
+                         *seat* (cffi:inc-pointer kb +off-keyboard-modifiers+)))))
            (cons (sig kb +off-keyboard-key+)
                  (lambda (event) (handle-key kb event))))
      (lambda ()
+       (ime-keyboard-removed kb)
        (setf *keyboards* (remove kb *keyboards* :test #'cffi:pointer-eq))
        (update-capabilities)))
     (wlr-seat-set-keyboard *seat* kb)
@@ -121,7 +125,8 @@
        (when (member keycode *swallowed-keys*)
          (setf *swallowed-keys* (remove keycode *swallowed-keys*)
                handled t))))
-    (unless handled
+    ;; IME (fcitx5 など) がキーボードをグラブしていれば、キーは IME に渡す
+    (unless (or handled (ime-handle-key kb time keycode state))
       (wlr-seat-set-keyboard *seat* kb)
       (wlr-seat-keyboard-notify-key *seat* time keycode state))))
 

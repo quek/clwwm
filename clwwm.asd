@@ -32,6 +32,7 @@
      (:file "ffi")
      (:file "listener")
      (:file "wm")
+     (:file "ime")
      (:file "input")
      (:file "layer")
      (:file "server")

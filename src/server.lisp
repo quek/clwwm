@@ -166,6 +166,7 @@
       (add-listener (sig vp +off-vptr-manager-new+)
                     (lambda (event)
                       (add-pointer (cffi:mem-ref event :pointer +off-vptr-event-new-pointer+)))))
+    (setup-ime)
     (make-background)
     ;; 下から: background / bottom / ウィンドウ / top / overlay
     (setf (aref *layer-trees* +tree-background+) (wlr-scene-tree-create *scene*)

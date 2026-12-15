@@ -179,3 +179,36 @@
 (defwl "wlr_cursor_shape_manager_v1_create" wlr-cursor-shape-manager-v1-create :pointer
   (d :pointer) (version :uint32))
 (defwl "wlr_cursor_shape_v1_name" wlr-cursor-shape-v1-name :string (shape :int))
+
+;;; ---------------------------------------------------------------- 日本語入力 (text-input-v3 / input-method-v2)
+(defwl "wl_resource_get_client" wl-resource-get-client :pointer (r :pointer))
+(defwl "wlr_text_input_manager_v3_create" wlr-text-input-manager-v3-create :pointer (d :pointer))
+(defwl "wlr_text_input_v3_send_enter" wlr-text-input-v3-send-enter :void (ti :pointer) (surface :pointer))
+(defwl "wlr_text_input_v3_send_leave" wlr-text-input-v3-send-leave :void (ti :pointer))
+(defwl "wlr_text_input_v3_send_preedit_string" wlr-text-input-v3-send-preedit-string :void
+  (ti :pointer) (text :pointer) (begin :int32) (end :int32))
+(defwl "wlr_text_input_v3_send_commit_string" wlr-text-input-v3-send-commit-string :void
+  (ti :pointer) (text :pointer))
+(defwl "wlr_text_input_v3_send_delete_surrounding_text" wlr-text-input-v3-send-delete-surrounding-text :void
+  (ti :pointer) (before :uint32) (after :uint32))
+(defwl "wlr_text_input_v3_send_done" wlr-text-input-v3-send-done :void (ti :pointer))
+(defwl "wlr_input_method_manager_v2_create" wlr-input-method-manager-v2-create :pointer (d :pointer))
+(defwl "wlr_input_method_v2_send_activate" wlr-input-method-v2-send-activate :void (im :pointer))
+(defwl "wlr_input_method_v2_send_deactivate" wlr-input-method-v2-send-deactivate :void (im :pointer))
+(defwl "wlr_input_method_v2_send_surrounding_text" wlr-input-method-v2-send-surrounding-text :void
+  (im :pointer) (text :string) (cursor :uint32) (anchor :uint32))
+(defwl "wlr_input_method_v2_send_content_type" wlr-input-method-v2-send-content-type :void
+  (im :pointer) (hint :uint32) (purpose :uint32))
+(defwl "wlr_input_method_v2_send_text_change_cause" wlr-input-method-v2-send-text-change-cause :void
+  (im :pointer) (cause :uint32))
+(defwl "wlr_input_method_v2_send_done" wlr-input-method-v2-send-done :void (im :pointer))
+(defwl "wlr_input_method_v2_send_unavailable" wlr-input-method-v2-send-unavailable :void (im :pointer))
+(defwl "wlr_input_popup_surface_v2_send_text_input_rectangle" wlr-input-popup-surface-v2-send-text-input-rectangle :void
+  (popup :pointer) (box :pointer))
+(defwl "wlr_input_method_keyboard_grab_v2_send_key" wlr-input-method-keyboard-grab-v2-send-key :void
+  (grab :pointer) (time :uint32) (key :uint32) (state :uint32))
+(defwl "wlr_input_method_keyboard_grab_v2_send_modifiers" wlr-input-method-keyboard-grab-v2-send-modifiers :void
+  (grab :pointer) (modifiers :pointer))
+(defwl "wlr_input_method_keyboard_grab_v2_set_keyboard" wlr-input-method-keyboard-grab-v2-set-keyboard :void
+  (grab :pointer) (kb :pointer))
+(defwl "wlr_scene_subsurface_tree_create" wlr-scene-subsurface-tree-create :pointer (parent :pointer) (surface :pointer))
