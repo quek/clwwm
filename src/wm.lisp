@@ -475,7 +475,14 @@ W 本体の surface は、コンポジタが割り当てた矩形の中にある
       (arrange)
       (focus-window-warp (first (fr-wins f))))))
 
+(defun focus-last ()
+  "直前にフォーカスしていたウィンドウにフォーカスする (もう一度呼ぶと元に戻る)。
+フレームの裏にいれば、そのフレームの前面に出す。"
+  (let ((w (find-if (lambda (x) (and (not (eq x *focused*)) (win-mapped x))) *mru*)))
+    (when w (focus-and-show w))))
+
 (defun focus-next () (focus-cycle 1))
+
 (defun focus-prev () (focus-cycle -1))
 
 ;;; ---------------------------------------------------------------- ウィンドウの出入り
@@ -895,6 +902,7 @@ WRITE-FN が (runtime-dir)/FILE-NAME に書いた内容を、COMMAND (~a がそ�
   (bind "Mod+Shift+e" #'graceful-quit "全ウィンドウを閉じて clwwm を終了する (残っていれば終了しない)")
   (bind "Mod+Ctrl+Shift+e" #'quit "clwwm を強制終了する (ウィンドウを閉じずに)")
   (bind "Mod+j" #'focus-next-frame "次のフレームへフォーカス")
+  (bind "Mod+q" #'focus-last "直前にフォーカスしていたウィンドウにフォーカスする (もう一度押すと戻る)")
   (bind "Mod+Tab" #'focus-next "フレーム内の次のウィンドウを前面に出す")
   (bind "Mod+Shift+Tab" #'focus-prev "フレーム内の前のウィンドウを前面に出す")
   (bind "Mod+1" #'only-frame "今のフレームだけにする (ほかのフレームのウィンドウは裏に回る)")
