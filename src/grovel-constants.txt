@@ -163,3 +163,7 @@
 +off-constraint-type+|offsetof(struct wlr_pointer_constraint_v1, type)
 +off-constraint-destroy+|offsetof(struct wlr_pointer_constraint_v1, events.destroy)
 +off-constraints-new+|offsetof(struct wlr_pointer_constraints_v1, events.new_constraint)
++off-toplevel-max-width+|offsetof(struct wlr_xdg_toplevel, current.max_width)
++off-toplevel-max-height+|offsetof(struct wlr_xdg_toplevel, current.max_height)
++off-toplevel-min-width+|offsetof(struct wlr_xdg_toplevel, current.min_width)
++off-toplevel-min-height+|offsetof(struct wlr_xdg_toplevel, current.min_height)

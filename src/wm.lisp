@@ -319,6 +319,26 @@ FN があればウィンドウを引数に呼ぶ。"
       (setf (win-x w) (+ ax (floor (- aw gw) 2)) (win-y w) (+ ay (floor (- ah gh) 2))
             (win-w w) gw (win-h w) gh))))
 
+(defun size-limits (w)
+  "クライアントが宣言した (values min-w min-h max-w max-h)。0 は無指定。"
+  (let ((tl (win-toplevel w)))
+    (values (cffi:mem-ref tl :int32 +off-toplevel-min-width+)
+            (cffi:mem-ref tl :int32 +off-toplevel-min-height+)
+            (cffi:mem-ref tl :int32 +off-toplevel-max-width+)
+            (cffi:mem-ref tl :int32 +off-toplevel-max-height+))))
+
+(defun float-if-unfit (w)
+  "タイルの枠に収まらない (固定サイズ、または最小サイズが枠より大きい) ウィンドウは浮動にする。
+枠を無視してはみ出し、隣のウィンドウを隠すのを防ぐ。"
+  (unless (or (win-floating w) (win-fullscreen w))
+    (multiple-value-bind (minw minh maxw maxh) (size-limits w)
+      (let ((cw (- (win-w w) (* 2 *border*))) (ch (- (win-h w) (* 2 *border*))))
+        (when (or (and (plusp minw) (plusp minh) (= minw maxw) (= minh maxh)) ; 固定サイズ
+                  (> minw cw) (> minh ch))
+          (setf (win-floating w) t (win-w w) 0 (win-last-geometry w) nil)
+          (place-floating w)
+          (arrange))))))
+
 (defun manage-window (w)
   (setf (win-mapped w) t
         (win-mon w) (and *selmon* (mon-name *selmon*))
@@ -330,6 +350,7 @@ FN があればウィンドウを引数に呼ぶ。"
   (when (and (win-floating w) (zerop (win-w w))) (place-floating w))
   (push w *windows*)
   (arrange)
+  (float-if-unfit w)
   (when (visible-p w) (focus-window w)))
 
 (defun unmanage-window (w)
