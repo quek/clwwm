@@ -69,9 +69,9 @@ NixOS でセッションとして使う例:
 | `Mod+Alt+r` / `Mod+Alt+w` / `Mod+Alt+e` | 上の 3 つの「持ってくる」版: すでにあるウィンドウを、フォーカス中のフレーム (タイルの枠) へ入れ替えて持ってきてフォーカス (なければ開く) |
 | `Mod+w` / `Mod+e` | ブラウザ (`*browser*` 既定 Vivaldi) / エディタ (`*editor*` 既定 Emacs)。すでにあればフォーカス (`*browser-app-id*` `*editor-app-id*`) |
 | `Mod+d` | ランチャー (`*launcher*`、既定は Noctalia のランチャーパネル) |
-| `Mod+Shift+q` | ウィンドウを閉じる |
+| `Mod+k` | ウィンドウを閉じる |
 | `Mod+Shift+e` | 終了 |
-| `Mod+j` / `Mod+k` / `Mod+Tab` | フォーカス移動 |
+| `Mod+j` / `Mod+Tab` / `Mod+Shift+Tab` | フォーカス移動 (次 / 次 / 前) |
 | `Mod+Shift+j` / `Mod+Shift+k` | ウィンドウの入れ替え |
 | `Mod+Shift+Return` | マスターにする (zoom) |
 | `Mod+l` | ウィンドウの一覧を出して選ぶ (番号か、app-id・タイトルの一部を入力して Enter)。全ワークスペース・全モニターが対象 |
