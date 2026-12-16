@@ -24,13 +24,7 @@
 ;; (push (lambda () (spawn "fcitx5 -d -r")) *startup-hooks*)
 
 ;;; --- キーバインド ("Mod" は Alt (ネスト時) か Super (実機))
-(bind "Mod+b" (lambda () (spawn "firefox")))
-(bind "Mod+Shift+r" #'reload)                       ; ソース再読み込み (開発時)
-(bind "Mod+m" (lambda () (setf *layout* :monocle) (arrange)))
-(bind "Mod+t" (lambda () (setf *layout* :tile) (arrange)))
-;; 音量キーなど (XF86 系はそのまま bind できる)
-(bind "XF86AudioRaiseVolume" (lambda () (spawn "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%+")))
-(bind "XF86AudioLowerVolume" (lambda () (spawn "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-")))
+(bind "Mod+b" (lambda () (spawn "firefox")) "Firefox を開く")
 ;; 不要な既定バインドを外す
 ;; (unbind "Mod+d")
 
