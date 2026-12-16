@@ -2,6 +2,8 @@
 ;;;;
 ;;;; 実行中でも REPL (M-x slime-connect localhost 4005) から同じ式を評価すれば反映される。
 
+(in-package #:clwwm)
+
 ;;; --- 基本設定
 (setf *terminal* "ghostty --gtk-single-instance=false"
       *launcher* "noctalia msg panel-toggle launcher" ; fuzzel なら "fuzzel"
