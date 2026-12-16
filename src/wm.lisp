@@ -398,6 +398,11 @@ FN があればウィンドウを引数に呼ぶ。"
   (setf *nmaster* (max 1 (+ *nmaster* d)))
   (arrange))
 
+(defun toggle-monocle ()
+  "モノクル (1 つずつ全面) とタイルを切り替える。"
+  (setf *layout* (if (eq *layout* :monocle) :tile :monocle))
+  (arrange))
+
 (defun cycle-layout ()
   (setf *layout* (ecase *layout* (:tile :monocle) (:monocle :float) (:float :tile)))
   (arrange))
@@ -616,11 +621,10 @@ WRITE-FN が (runtime-dir)/FILE-NAME に書いた内容を、COMMAND (~a がそ�
   (bind "Mod+Shift+Return" #'zoom "マスター (左の大きい領域) にする")
   (bind "Mod+h" (lambda () (adjust-mfact -0.05)) "マスター領域を狭くする")
   (bind "Mod+l" (lambda () (adjust-mfact 0.05)) "マスター領域を広くする")
-  (bind "Mod+i" (lambda () (adjust-nmaster 1)) "マスターのウィンドウ数を増やす")
-  (bind "Mod+o" (lambda () (adjust-nmaster -1)) "マスターのウィンドウ数を減らす")
+  (bind "Mod+Shift+i" (lambda () (adjust-nmaster 1)) "マスターのウィンドウ数を増やす")
+  (bind "Mod+Shift+o" (lambda () (adjust-nmaster -1)) "マスターのウィンドウ数を減らす")
   (bind "Mod+space" #'cycle-layout "レイアウトを切り替える (タイル / モノクル / 浮動)")
-  (bind "Mod+m" (lambda () (setf *layout* :monocle) (arrange)) "最大化表示 (モノクル: 分割をやめて 1 つずつ全面に)")
-  (bind "Mod+t" (lambda () (setf *layout* :tile) (arrange)) "タイル (分割) 表示に戻す")
+  (bind "Mod+o" #'toggle-monocle "最大化表示 (モノクル) とタイル (分割) 表示を切り替える")
   (bind "Mod+Shift+r" #'reload "ソースと設定を再読み込みする")
   (bind "Mod+f" #'toggle-fullscreen "全画面にする / 戻す")
   (bind "Mod+Shift+space" #'toggle-floating "浮動 / タイルを切り替える")

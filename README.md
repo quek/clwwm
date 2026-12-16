@@ -73,9 +73,9 @@ NixOS でセッションとして使う例:
 | `Mod+Shift+j` / `Mod+Shift+k` | ウィンドウの入れ替え |
 | `Mod+Shift+Return` | マスターにする (zoom) |
 | `Mod+h` / `Mod+l` | マスター幅 −/+ |
-| `Mod+i` / `Mod+o` | マスター数 +/− |
+| `Mod+Shift+i` / `Mod+Shift+o` | マスター数 +/− |
 | `Mod+space` | レイアウト切替 (tile → monocle → float) |
-| `Mod+m` / `Mod+t` | 最大化表示 (モノクル) / タイル表示に戻す |
+| `Mod+o` | 最大化表示 (モノクル) とタイル表示の切り替え |
 | `Mod+Shift+r` | ソースと設定の再読み込み |
 | `Mod+f` | フルスクリーン |
 | `Mod+Shift+space` | フローティング切替 |
