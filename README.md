@@ -73,7 +73,8 @@ NixOS でセッションとして使う例:
 | `Mod+j` / `Mod+k` / `Mod+Tab` | フォーカス移動 |
 | `Mod+Shift+j` / `Mod+Shift+k` | ウィンドウの入れ替え |
 | `Mod+Shift+Return` | マスターにする (zoom) |
-| `Mod+h` / `Mod+l` | マスター幅 −/+ |
+| `Mod+l` | ウィンドウの一覧を出して選ぶ (番号か、app-id・タイトルの一部を入力して Enter)。全ワークスペース・全モニターが対象 |
+| `Mod+Shift+h` / `Mod+Shift+l` | マスター幅 −/+ |
 | `Mod+Shift+i` / `Mod+Shift+o` | マスター数 +/− |
 | `Mod+space` | レイアウト切替 (tile → monocle → float) |
 | `Mod+o` | 最大化表示 (モノクル) とタイル表示の切り替え |
@@ -124,6 +125,7 @@ Mod を使うキーバインドはコンポジタが先に処理するので、I
 | `src/wm.lisp` | 状態、タイル配置、フォーカス、ワークスペース、キーバインド |
 | `src/screenshot.lisp` | `Print` のスクリーンショット (grim / slurp / wl-copy を呼ぶ) |
 | `src/eval.lisp` | `Mod+:` の式評価 (入力欄は浮動ターミナル、タイマーで受け取る) |
+| `src/picker.lisp` | `Mod+l` のウィンドウ選択 (eval.lisp と同じ仕組み) |
 | `src/ime.lisp` | text-input-v3 ⇄ input-method-v2 の中継、IME のキーボードグラブ、候補窓 |
 | `src/input.lisp` | seat、キーボード、ポインタ、マウスグラブ、DnD |
 | `src/layer.lisp` | layer-shell、ポップアップ |
