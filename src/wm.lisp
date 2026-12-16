@@ -334,7 +334,18 @@ ACTIVE は画面に使っている (レイアウトに入っている) とき T�
   (dolist (w *windows*)
     (wlr-scene-node-set-enabled (win-container w) (visible-p w)))
   (mapc #'arrange-monitor *monitors*)
+  (hide-inactive-frame-borders)
   (update-layer-visibility))
+
+(defun hide-inactive-frame-borders ()
+  "使っていない (切った / 抜いた) モニターの空のフレームの枠を消す。
+そのモニターが使われていたときに描いた枠が、残ったまま別のモニターの上に出ないように。"
+  (maphash (lambda (name root)
+             (unless (find name *monitors* :key #'mon-name :test #'equal)
+               (dolist (leaf (fr-leaves root))
+                 (update-frame-border leaf nil nil nil))))
+           *frame-roots*))
+
 
 ;;; ---------------------------------------------------------------- フォーカス
 (defun focus-window (w &key (raise t))
