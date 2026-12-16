@@ -17,7 +17,8 @@
       buildTools = with pkgs; [
         lisp pkg-config gcc wayland-scanner wayland-protocols wlr-protocols
       ];
-      cursorPath = "${pkgs.adwaita-icon-theme}/share/icons";
+      cursorPath = "${pkgs.bibata-cursors}/share/icons";
+      cursorTheme = "Bibata-Modern-Ice";
     in {
       # nix build / nix run : 実行ファイル (SBCL コアを save-lisp-and-die したもの)
       packages.${system}.default = pkgs.stdenv.mkDerivation {
@@ -51,7 +52,7 @@
             --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath cLibs} \
             --suffix PATH : ${lib.makeBinPath [ pkgs.grim pkgs.slurp pkgs.wl-clipboard ]} \
             --set-default XCURSOR_PATH ${cursorPath} \
-            --set-default XCURSOR_THEME Adwaita
+            --set-default XCURSOR_THEME ${cursorTheme}
           install -Dm644 data/clwwm.desktop $out/share/wayland-sessions/clwwm.desktop
           runHook postInstall
         '';
@@ -73,7 +74,7 @@
         # CFFI は dlopen で探すので、ライブラリのパスを渡す
         LD_LIBRARY_PATH = lib.makeLibraryPath cLibs;
         XCURSOR_PATH = cursorPath;
-        XCURSOR_THEME = "Adwaita";
+        XCURSOR_THEME = cursorTheme;
       };
     };
 }

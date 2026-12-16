@@ -327,10 +327,22 @@
    (cffi:mem-ref event :int +off-axis-event-source+)
    (cffi:mem-ref event :int +off-axis-event-relative-direction+)))
 
+(defvar *cursor-theme* nil
+  "カーソルテーマ名 (例: \"Bibata-Modern-Ice\")。NIL なら環境変数 XCURSOR_THEME に従う。
+init.lisp で (setf *cursor-theme* \"...\")。起動時だけ効く。子プロセスにも環境変数で引き継ぐ。")
+(defvar *cursor-size* nil
+  "カーソルのサイズ (px)。NIL なら環境変数 XCURSOR_SIZE、それも無ければ 24。起動時だけ効く。")
+
 (defun setup-cursor ()
   (setf *cursor* (wlr-cursor-create))
   (wlr-cursor-attach-output-layout *cursor* *output-layout*)
-  (setf *xcursor-manager* (wlr-xcursor-manager-create (cffi:null-pointer) 24))
+  ;; wlroots はテーマ名 NULL のとき XCURSOR_THEME を見る。環境変数にも入れて、起動するアプリにも同じテーマを渡す
+  (when *cursor-theme* (setenv "XCURSOR_THEME" *cursor-theme*))
+  (let ((size (or *cursor-size*
+                  (ignore-errors (parse-integer (or (sb-ext:posix-getenv "XCURSOR_SIZE") "")))
+                  24)))
+    (setenv "XCURSOR_SIZE" (princ-to-string size))
+    (setf *xcursor-manager* (wlr-xcursor-manager-create (cffi:null-pointer) size)))
   (add-listener (sig *cursor* +off-cursor-motion+)
                 #'handle-pointer-motion)
   (add-listener (sig *cursor* +off-cursor-motion-absolute+)

@@ -57,3 +57,8 @@
 (unless (sb-ext:posix-getenv "CLWWM_SRC")
   (setf *source-dir* (merge-pathnames "dev/clwwm/src/" (user-homedir-pathname))
         *log-file* (merge-pathnames ".local/state/clwwm/clwwm.log" (user-homedir-pathname))))
+
+;;; --- マウスカーソル: テーマとサイズ (起動時だけ効く。起動するアプリにも環境変数で引き継ぐ)
+;;; 省略すると XCURSOR_THEME / XCURSOR_SIZE (無ければ 24) に従う。
+;; (setf *cursor-theme* "Bibata-Modern-Ice"
+;;       *cursor-size* 24)
