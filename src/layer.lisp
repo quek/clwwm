@@ -36,6 +36,18 @@
               (dolist (ls ordered) (unless (plusp (ls-zone ls)) (configure ls))))))
         (multiple-value-list (box-values usable))))))
 
+(defun monitor-fullscreen-p (m)
+  (some #'win-fullscreen (visible-windows m)))
+
+(defun update-layer-visibility ()
+  "全画面ウィンドウがあるモニターでは、top 層 (bar など) を隠す。overlay (ランチャー等) は残す。"
+  (dolist (ls *lsurfaces*)
+    (when (= (ls-layer ls) +tree-top+)
+      (let* ((output (cffi:mem-ref (ls-surface ls) :pointer +off-lsurf-output+))
+             (m (find output *monitors* :key #'mon-output :test #'cffi:pointer-eq)))
+        (wlr-scene-node-set-enabled (cffi:mem-ref (ls-scene ls) :pointer +off-scene-lsurf-tree+)
+                                    (not (and m (monitor-fullscreen-p m))))))))
+
 (defun arrange-layers ()
   "全モニターの layer surface を配置し、モニターごとの usable box を更新して再配置する。"
   (dolist (m *monitors*)

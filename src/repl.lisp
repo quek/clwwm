@@ -60,9 +60,29 @@
     (handler-case (funcall f)
       (error (e) (format t "clwwm: startup hook error: ~a~%" e)))))
 
+(defvar *source-dir* nil
+  "reload が読むソースのディレクトリ。NIL なら環境変数 CLWWM_SRC、それも無ければ ASDF のソース位置。")
+
+(defparameter *reload-files* '("ffi" "wm" "ime" "input" "layer" "server")
+  "reload で読み直すファイル (読み込み順)。コールバックを持つ listener / repl と、
+C から得る定数の grovel は対象外 (変えたときは再起動が要る)。")
+
+(defun source-dir ()
+  (let ((dir (or *source-dir*
+                 (sb-ext:posix-getenv "CLWWM_SRC")
+                 (merge-pathnames "src/" (asdf:system-source-directory :clwwm)))))
+    (let ((dir (uiop:ensure-directory-pathname dir)))
+      (unless (probe-file (merge-pathnames "wm.lisp" dir))
+        (error "clwwm: ソースが見つからない: ~a (*source-dir* か CLWWM_SRC を設定する)" dir))
+      dir)))
+
 (defun reload ()
-  "ソースを再コンパイルして、稼働中のコンポジタに反映する (状態は保たれる)。
-開発シェルの Swank から呼ぶ。"
-  (asdf:load-system :clwwm)
-  (arrange-layers)
-  :reloaded)
+  "作業ツリーのソースを読み直して、稼働中のコンポジタに反映する (状態は保たれる)。
+Nix でビルドした実行ファイルは、ビルド時のソースを抱えているので ASDF では更新できない。
+そのため、ソースを 1 ファイルずつ load する。"
+  (let ((dir (source-dir)))
+    (dolist (f *reload-files*)
+      (load (merge-pathnames (format nil "~a.lisp" f) dir)))
+    (arrange-layers)
+    (format t "clwwm: reloaded from ~a~%" dir)
+    :reloaded))

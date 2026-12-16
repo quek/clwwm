@@ -221,7 +221,8 @@ ACTIVE は画面に使っている (レイアウトに入っている) とき T�
   "全モニターのウィンドウを配置し直す。"
   (dolist (w *windows*)
     (wlr-scene-node-set-enabled (win-container w) (visible-p w)))
-  (mapc #'arrange-monitor *monitors*))
+  (mapc #'arrange-monitor *monitors*)
+  (update-layer-visibility))
 
 ;;; ---------------------------------------------------------------- フォーカス
 (defun focus-window (w)

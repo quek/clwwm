@@ -37,6 +37,8 @@ sbcl --script scripts/swank-eval.lisp 4005 '(with-output-to-string (*standard-ou
 
 Emacs なら `M-x slime-connect RET localhost RET 4005`、パッケージは `clwwm`。
 ソースを書き換えたら REPL で `(clwwm::reload)` (既定では `Mod+Shift+r` に設定例あり)。状態は保たれる。
+読み込み元は `CLWWM_SRC` (作業ツリーの `src/`) か `clwwm::*source-dir*`。Nix でビルドした実行ファイルを使うときは必ず指定する (`./a` は設定済み)。
+`listener` `repl` `grovel` (C のコールバックと定数) を変えたときだけは再起動が要る。
 
 ### パッケージ / NixOS
 
