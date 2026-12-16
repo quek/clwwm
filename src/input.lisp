@@ -170,6 +170,12 @@
     (setf *cursor-image* name)
     (wlr-cursor-set-xcursor *cursor* *xcursor-manager* name)))
 
+(defun seat-focused-client-p (client)
+  "CLIENT が、ポインタフォーカス中のクライアントで、grab 中でもないとき T。
+(カーソル画像を変えてよいかの判定)"
+  (and (null *grab*)
+       (cffi:pointer-eq client (cffi:mem-ref *seat* :pointer +off-seat-focused-client+))))
+
 (defun begin-grab (w mode)
   (when (and w (win-mapped w) (visible-p w) (not (win-fullscreen w)))
     (multiple-value-bind (cx cy) (cursor-pos)
@@ -280,10 +286,7 @@
   ;; クライアントからのカーソル画像・クリップボード要求
   (add-listener (sig *seat* +off-seat-request-set-cursor+)
                 (lambda (e)
-                  (when (and (null *grab*)
-                             (cffi:pointer-eq
-                              (cffi:mem-ref e :pointer +off-set-cursor-event-client+)
-                              (cffi:mem-ref *seat* :pointer +off-seat-focused-client+)))
+                  (when (seat-focused-client-p (cffi:mem-ref e :pointer +off-set-cursor-event-client+))
                     (setf *cursor-image* nil) ; クライアントの画像に置き換わる
                     (wlr-cursor-set-surface
                      *cursor* (cffi:mem-ref e :pointer +off-set-cursor-event-surface+)
@@ -322,10 +325,7 @@
   ;; wp_cursor_shape_v1 (GTK4 / Qt6 などが使う)
   (add-listener (sig (wlr-cursor-shape-manager-v1-create *display* +cursor-shape-version+) +off-cursor-shape-manager-request+)
                 (lambda (e)
-                  (when (and (null *grab*)
-                             (cffi:pointer-eq
-                              (cffi:mem-ref e :pointer +off-cursor-shape-event-client+)
-                              (cffi:mem-ref *seat* :pointer +off-seat-focused-client+)))
+                  (when (seat-focused-client-p (cffi:mem-ref e :pointer +off-cursor-shape-event-client+))
                     (set-cursor-image
                      (wlr-cursor-shape-v1-name (cffi:mem-ref e :int +off-cursor-shape-event-shape+))))))
   (set-cursor-image "default"))

@@ -11,26 +11,29 @@
   (terpri)
   (finish-output))
 
+(defun commit-output-state (output fn)
+  "空の output state に FN で設定を積み、OUTPUT にコミットする。"
+  (cffi:with-foreign-object (state :uint8 +sizeof-output-state+)
+    (wlr-output-state-init state)
+    (funcall fn state)
+    (prog1 (wlr-output-commit-state output state)
+      (wlr-output-state-finish state))))
+
 (defun enable-output (output)
   "OUTPUT を有効にする。まず推奨モードで、だめならモード指定なしで試す。成功したら T。"
   (flet ((try (use-mode)
-           (cffi:with-foreign-object (state :uint8 +sizeof-output-state+)
-             (wlr-output-state-init state)
-             (wlr-output-state-set-enabled state t)
-             (when use-mode
-               (let ((mode (wlr-output-preferred-mode output)))
-                 (unless (cffi:null-pointer-p mode)
-                   (wlr-output-state-set-mode state mode))))
-             (prog1 (wlr-output-commit-state output state)
-               (wlr-output-state-finish state)))))
+           (commit-output-state
+            output
+            (lambda (state)
+              (wlr-output-state-set-enabled state t)
+              (when use-mode
+                (let ((mode (wlr-output-preferred-mode output)))
+                  (unless (cffi:null-pointer-p mode)
+                    (wlr-output-state-set-mode state mode))))))))
     (or (try t) (try nil))))
 
 (defun disable-output (output)
-  (cffi:with-foreign-object (state :uint8 +sizeof-output-state+)
-    (wlr-output-state-init state)
-    (wlr-output-state-set-enabled state nil)
-    (prog1 (wlr-output-commit-state output state)
-      (wlr-output-state-finish state))))
+  (commit-output-state output (lambda (state) (wlr-output-state-set-enabled state nil))))
 
 (defun refresh-monitors ()
   "*monitors* を、使っているモニターだけにして作り直す。選択中のモニターも直す。"
@@ -40,7 +43,7 @@
 
 (defun destroy-layer-surfaces-on (output)
   (dolist (ls (copy-list *lsurfaces*))
-    (when (cffi:pointer-eq (cffi:mem-ref (ls-surface ls) :pointer +off-lsurf-output+) output)
+    (when (cffi:pointer-eq (ls-output ls) output)
       (wlr-layer-surface-v1-destroy (ls-surface ls)))))
 
 (defun activate-monitor (m)
@@ -66,7 +69,6 @@
                                     (wlr-scene-output-send-frame-done scene-output ts))))))
        (refresh-monitors)
        (log-line "clwwm: output ~a added" (mon-name m))
-       (arrange-layers)
        t))))
 
 (defun deactivate-monitor (m)
@@ -88,8 +90,7 @@
       ;; そのモニターを片付ける。
       (wlr-output-layout-remove *output-layout* output)
       (disable-output output)
-      (log-line "clwwm: output ~a off" (mon-name m))
-      (arrange-layers))))
+      (log-line "clwwm: output ~a off" (mon-name m)))))
 
 ;;; ---- 出力の切り替え (Mod+P): メインのみ -> 両方 -> サブのみ
 (defvar *main-output* nil "メインの出力名 (例: \"DP-3\")。NIL なら最初に接続されたもの")
@@ -313,7 +314,7 @@
       (setenv "XDG_SESSION_TYPE" "wayland")
       (setenv "XDG_CURRENT_DESKTOP" "clwwm")
       (format t "clwwm: listening on WAYLAND_DISPLAY=~a (Mod = ~a)~%" socket
-              (if (= *mod* +mod-alt+) "Alt" "Logo"))
+              (mod-name))
       (finish-output)
       (start-repl-server loop)
       (run-startup-hooks)

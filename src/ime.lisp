@@ -19,10 +19,9 @@
   "仮想キーボードのアドレス -> それを作った wl_client (IME 自身の仮想キーボードを見分けるため)")
 
 ;;; ---------------------------------------------------------------- 補助
-(defun resource-client (resource) (wl-resource-get-client resource))
 
 (defun same-client-p (resource-a resource-b)
-  (cffi:pointer-eq (resource-client resource-a) (resource-client resource-b)))
+  (cffi:pointer-eq (wl-resource-get-client  resource-a) (wl-resource-get-client  resource-b)))
 
 (defun ti-focused-surface (ti) (cffi:mem-ref ti :pointer +off-ti-focused-surface+))
 (defun ti-enabled-p (ti) (cffi:mem-ref ti :bool +off-ti-current-enabled+))
@@ -130,7 +129,7 @@
   "KB が IME 自身の仮想キーボード (IME が確定キーを注入するもの) か。グラブに戻すとループする。"
   (let ((client (gethash (cffi:pointer-address kb) *virtual-keyboard-clients*)))
     (and client *input-method*
-         (cffi:pointer-eq client (resource-client (cffi:mem-ref *input-method* :pointer +off-im-resource+))))))
+         (cffi:pointer-eq client (wl-resource-get-client  (cffi:mem-ref *input-method* :pointer +off-im-resource+))))))
 
 (defun grab-keyboard-for (kb)
   "グラブが KB を見ているようにして、グラブを返す (グラブが無い / KB が IME 自身のものなら NIL)。"
@@ -178,12 +177,10 @@
 ;;; ---------------------------------------------------------------- 候補窓
 (defun focus-surface-origin ()
   "キーボードフォーカス中の surface の layout 座標 (values x y)。なければ NIL。"
-  (let ((tree (cond (*layer-focus* (cffi:mem-ref (ls-scene *layer-focus*) :pointer +off-scene-lsurf-tree+))
+  (let ((tree (cond (*layer-focus* (ls-tree *layer-focus*))
                     ((focused-or-nil) (win-tree *focused*)))))
     (when tree
-      (cffi:with-foreign-objects ((x :int) (y :int))
-        (wlr-scene-node-coords tree x y)
-        (values (cffi:mem-ref x :int) (cffi:mem-ref y :int))))))
+      (node-coords tree))))
 
 (defun position-im-popup (entry)
   "候補窓を、有効な text-input のカーソル矩形の下 (入りきらなければ上) に置く。"

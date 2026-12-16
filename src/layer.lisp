@@ -24,8 +24,7 @@
         (set-box usable fx fy fw fh)
         (let ((mine (remove-if-not
                      (lambda (ls)
-                       (cffi:pointer-eq (cffi:mem-ref (ls-surface ls) :pointer +off-lsurf-output+)
-                                        (mon-output m)))
+                       (cffi:pointer-eq (ls-output ls) (mon-output m)))
                      *lsurfaces*)))
           (flet ((configure (ls)
                    (when (cffi:mem-ref (ls-surface ls) :bool +off-lsurf-initialized+)
@@ -36,17 +35,15 @@
               (dolist (ls ordered) (unless (plusp (ls-zone ls)) (configure ls))))))
         (multiple-value-list (box-values usable))))))
 
-(defun monitor-fullscreen-p (m)
-  (some #'win-fullscreen (visible-windows m)))
-
 (defun update-layer-visibility ()
   "全画面ウィンドウがあるモニターでは、top 層 (bar など) を隠す。overlay (ランチャー等) は残す。"
-  (dolist (ls *lsurfaces*)
-    (when (= (ls-layer ls) +tree-top+)
-      (let* ((output (cffi:mem-ref (ls-surface ls) :pointer +off-lsurf-output+))
-             (m (find output *monitors* :key #'mon-output :test #'cffi:pointer-eq)))
-        (wlr-scene-node-set-enabled (cffi:mem-ref (ls-scene ls) :pointer +off-scene-lsurf-tree+)
-                                    (not (and m (monitor-fullscreen-p m))))))))
+  (let ((covered (loop for w in *windows*
+                       when (and (win-fullscreen w) (visible-p w))
+                         collect (win-monitor w))))
+    (dolist (ls *lsurfaces*)
+      (when (= (ls-layer ls) +tree-top+)
+        (let ((m (find (ls-output ls) *monitors* :key #'mon-output :test #'cffi:pointer-eq)))
+          (wlr-scene-node-set-enabled (ls-tree ls) (not (member m covered))))))))
 
 (defun arrange-layers ()
   "全モニターの layer surface を配置し、モニターごとの usable box を更新して再配置する。"
@@ -73,16 +70,12 @@
      (sig base +off-xdg-surface-destroy+)
      (list (cons (sig surface +off-surface-commit+)
                  (fn0 (when (cffi:mem-ref base :bool +off-xdg-surface-initial-commit+)
-                        (multiple-value-bind (ax ay aw ah)
-                            (cffi:with-foreign-objects ((rx :int) (ry :int))
-                              (wlr-scene-node-coords parent-tree rx ry)
-                              (mon-box (monitor-at (cffi:mem-ref rx :int) (cffi:mem-ref ry :int))))
-                          (with-box (b)
-                            ;; 制約ボックスは親 (ルート surface) の座標系で渡す必要がある
-                            (cffi:with-foreign-objects ((rx :int) (ry :int))
-                              (wlr-scene-node-coords parent-tree rx ry)
-                              (set-box b (- ax (cffi:mem-ref rx :int)) (- ay (cffi:mem-ref ry :int)) aw ah))
-                            (wlr-xdg-popup-unconstrain-from-box popup b)))
+                        (multiple-value-bind (rx ry) (node-coords parent-tree)
+                          (multiple-value-bind (ax ay aw ah) (mon-box (monitor-at rx ry))
+                            (with-box (b)
+                              ;; 制約ボックスは親 (ルート surface) の座標系で渡す必要がある
+                              (set-box b (- ax rx) (- ay ry) aw ah)
+                              (wlr-xdg-popup-unconstrain-from-box popup b))))
                         (wlr-xdg-surface-schedule-configure base))))))))
 
 (defun handle-new-layer-surface (lsurface)
@@ -117,8 +110,7 @@
               (fn0 (release-layer-focus ls)
                    (arrange-layers)))
         (cons (sig lsurface +off-lsurf-new-popup+)
-              (lambda (popup)
-                (attach-popup popup (cffi:mem-ref scene :pointer +off-scene-lsurf-tree+)))))
+              (lambda (popup) (attach-popup popup (ls-tree ls)))))
        (lambda ()
          (release-layer-focus ls)
          (setf *lsurfaces* (remove ls *lsurfaces*))

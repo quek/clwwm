@@ -17,7 +17,7 @@
 (defvar *eval-seen* nil "評価用ウィンドウが 1 度でも現れたか (閉じられたら監視をやめる)")
 
 (defun eval-dir ()
-  (format nil "~a/clwwm-eval/" (or (uiop:getenv "XDG_RUNTIME_DIR") "/tmp")))
+  (format nil "~a/clwwm-eval/" (runtime-dir)))
 
 (defparameter *eval-script* "D=~a
 rm -f \"$D/req\" \"$D/res\"
@@ -55,7 +55,7 @@ read -r _
   "入力ファイルが来ていれば評価して、結果ファイルを書く。"
   (let* ((dir (eval-dir))
          (req (concatenate 'string dir "req")))
-    (if (find *eval-app-id* *windows* :key #'win-app-id :test #'equal)
+    (if (find-window-by-app-id *eval-app-id*)
         (setf *eval-seen* t)
         (when *eval-seen* (setf *eval-waiting* nil)))
     (when (probe-file req)
@@ -87,12 +87,8 @@ read -r _
 
 (defun show-eval-prompt ()
   "式の入力欄 (浮動ターミナル) を開く。すでに開いていれば閉じる。"
-  (let ((open (find *eval-app-id* *windows* :key #'win-app-id :test #'equal)))
-    (if open
-        (wlr-xdg-toplevel-send-close (win-toplevel open))
-        (let ((script (concatenate 'string (eval-dir) "prompt.sh")))
-          (ensure-directories-exist (eval-dir))
-          (with-open-file (o script :direction :output :if-exists :supersede :external-format :utf-8)
-            (format o *eval-script* (eval-dir)))
-          (start-eval-polling)
-          (spawn (format nil *eval-command* script))))))
+  (unless (find-window-by-app-id *eval-app-id*)
+    (ensure-directories-exist (eval-dir))
+    (start-eval-polling))
+  (toggle-popup-terminal *eval-app-id* *eval-command* "clwwm-eval/prompt.sh"
+                         (lambda (out) (format out *eval-script* (eval-dir)))))

@@ -77,7 +77,15 @@ ACTIVE は画面に使っている (レイアウトに入っている) とき T�
 (defstruct (lsurf (:conc-name ls-))
   "layer-shell の surface。surface = wlr_layer_surface_v1*, scene = その scene 要素。"
   surface scene layer)
+(defun ls-output (ls) (cffi:mem-ref (ls-surface ls) :pointer +off-lsurf-output+))
+(defun ls-tree (ls) (cffi:mem-ref (ls-scene ls) :pointer +off-scene-lsurf-tree+))
 (defvar *layer-focus* nil "キーボードフォーカスを占有している layer surface (あれば)")
+
+(defun node-coords (node)
+  "scene node の layout 座標 (values x y)。"
+  (cffi:with-foreign-objects ((x :int) (y :int))
+    (wlr-scene-node-coords node x y)
+    (values (cffi:mem-ref x :int) (cffi:mem-ref y :int))))
 
 (defun output-box (output)
   "OUTPUT のレイアウト座標系での (values x y w h)。"
@@ -229,18 +237,16 @@ ACTIVE は画面に使っている (レイアウトに入っている) とき T�
   "W にキーボードフォーカスを与える (NIL ならフォーカス解除)。"
   (let ((old *focused*))
     (unless (eq old w)
+      (setf *focused* w)
       (when old
         (wlr-xdg-toplevel-set-activated (win-toplevel old) nil)
-        (setf *focused* nil)
-        (update-borders old))
-      (setf *focused* w))
-    (cond
-      (w
-       (setf *selmon* (or (win-monitor w) *selmon*))
-       (setf *mru* (cons w (remove w *mru*)))
-       (wlr-scene-node-raise-to-top (win-container w))
-       (wlr-xdg-toplevel-set-activated (win-toplevel w) t)
-       (update-borders w)))
+        (update-borders old)))
+    (when w
+      (setf *selmon* (or (win-monitor w) *selmon*)
+            *mru* (cons w (remove w *mru*)))
+      (wlr-scene-node-raise-to-top (win-container w))
+      (wlr-xdg-toplevel-set-activated (win-toplevel w) t)
+      (update-borders w))
     (sync-keyboard-focus)))
 
 (defun keyboard-enter (surface)
@@ -346,18 +352,19 @@ FN があればウィンドウを引数に呼ぶ。"
 
 (defun set-fullscreen (w on)
   (let ((on (and on t)))
-    (when (and on (not (win-fullscreen w)))
-      (setf (win-saved-geo w) (list (win-x w) (win-y w) (win-w w) (win-h w))))
-    (when (and (not on) (win-fullscreen w) (win-saved-geo w))
-      ;; 浮動ウィンドウは全画面前の位置とサイズに戻す
-      (destructuring-bind (x y ww hh) (win-saved-geo w)
-        (setf (win-x w) x (win-y w) y (win-w w) ww (win-h w) hh))))
-  (setf (win-fullscreen w) (and on t)
-        (win-last-geometry w) nil)
-  (wlr-xdg-toplevel-set-fullscreen (win-toplevel w) (and on t))
-  (when on (wlr-scene-node-raise-to-top (win-container w)))
-  (setf (win-sent-w w) nil (win-sent-h w) nil)
-  (arrange))
+    (cond
+      ((and on (not (win-fullscreen w)))
+       (setf (win-saved-geo w) (list (win-x w) (win-y w) (win-w w) (win-h w))))
+      ((and (not on) (win-fullscreen w) (win-saved-geo w))
+       ;; 浮動ウィンドウは全画面前の位置とサイズに戻す
+       (destructuring-bind (x y ww hh) (win-saved-geo w)
+         (setf (win-x w) x (win-y w) y (win-w w) ww (win-h w) hh))))
+    (setf (win-fullscreen w) on
+          (win-last-geometry w) nil
+          (win-sent-w w) nil (win-sent-h w) nil)
+    (wlr-xdg-toplevel-set-fullscreen (win-toplevel w) on)
+    (when on (wlr-scene-node-raise-to-top (win-container w)))
+    (arrange)))
 
 (defun toggle-fullscreen ()
   (let ((w (focused-or-nil)))
@@ -513,10 +520,27 @@ DOC はショートカット一覧 (Mod+Shift+/) に出す説明。"
           (return t))))))
 
 (defvar *help-command*
-  "ghostty --gtk-single-instance=false --class=clwwm.help --title=ショートカット -e sh -c 'cat ~a; read _'"
+  "ghostty --gtk-single-instance=false --class=clwwm.help --title=ショートカット --window-width=90 --window-height=36 -e sh -c 'cat ~a; read _'"
   "ショートカット一覧を出すコマンド。~a が一覧のファイル名になる。浮動ウィンドウで開く (app-id が clwwm.help のもの)。")
 (defvar *help-app-id* "clwwm.help")
-(defvar *floating-app-ids* '("clwwm.help" "clwwm.eval") "必ず浮動ウィンドウにする app-id")
+(defvar *floating-app-ids* '() "必ず浮動ウィンドウにする app-id (toggle-popup-terminal が登録する)")
+
+(defun runtime-dir () (or (uiop:getenv "XDG_RUNTIME_DIR") "/tmp"))
+
+(defun find-window-by-app-id (app-id)
+  (find app-id *windows* :key #'win-app-id :test #'equal))
+
+(defun toggle-popup-terminal (app-id command file-name write-fn)
+  "APP-ID の浮動ターミナルを開く。すでに開いていれば閉じる。
+WRITE-FN が (runtime-dir)/FILE-NAME に書いた内容を、COMMAND (~a がそのパス) で表示する。"
+  (pushnew app-id *floating-app-ids* :test #'equal)
+  (let ((open (find-window-by-app-id app-id)))
+    (if open
+        (wlr-xdg-toplevel-send-close (win-toplevel open))
+        (let ((file (format nil "~a/~a" (runtime-dir) file-name)))
+          (with-open-file (out file :direction :output :if-exists :supersede :external-format :utf-8)
+            (funcall write-fn out))
+          (spawn (format nil command file))))))
 
 (defun mod-name () (if (= *mod* +mod-alt+) "Alt" "Super"))
 
@@ -542,23 +566,17 @@ DOC はショートカット一覧 (Mod+Shift+/) に出す説明。"
 
 (defun show-help ()
   "ショートカット一覧を浮動ウィンドウで開く。すでに開いていれば閉じる。"
-  (let ((open (find *help-app-id* *windows* :key #'win-app-id :test #'equal)))
-    (if open
-        (wlr-xdg-toplevel-send-close (win-toplevel open))
-        (let ((file (format nil "~a/clwwm-help.txt"
-                            (or (uiop:getenv "XDG_RUNTIME_DIR") "/tmp"))))
-          (with-open-file (out file :direction :output :if-exists :supersede :external-format :utf-8)
-            (write-string (help-text) out))
-          (spawn (format nil *help-command* file))))))
+  (toggle-popup-terminal *help-app-id* *help-command* "clwwm-help.txt"
+                         (lambda (out) (write-string (help-text) out))))
 
 (defun install-default-bindings ()
   (setf *bindings* '())
   (bind "Mod+Return" (lambda () (spawn *terminal*)) "ターミナルを開く")
   (bind "Mod+d" (lambda () (spawn *launcher*)) "ランチャーを開く")
-  (bind "Mod+p" (lambda () (cycle-output-mode)) "表示するモニターを切り替える (メインのみ / 両方 / サブのみ)")
+  (bind "Mod+p" #'cycle-output-mode "表示するモニターを切り替える (メインのみ / 両方 / サブのみ)")
   (bind "Mod+Shift+slash" #'show-help "このショートカット一覧を開く / 閉じる")
-  (bind "Mod+Shift+semicolon" (lambda () (show-eval-prompt)) "Lisp の式を評価する (Mod+:)")
-  (bind "Mod+colon" (lambda () (show-eval-prompt)))      ; JP 配列では : が単独のキー
+  (bind "Mod+colon" #'show-eval-prompt "Lisp の式を評価する (JP 配列)")
+  (bind "Mod+Shift+semicolon" #'show-eval-prompt "Lisp の式を評価する (US 配列の Mod+:)")
   (bind "Mod+Shift+q" #'close-focused "フォーカス中のウィンドウを閉じる")
   (bind "Mod+Shift+e" #'quit "clwwm を終了する")
   (bind "Mod+j" #'focus-next "次のウィンドウへフォーカス")
