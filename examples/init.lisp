@@ -48,5 +48,5 @@
 ;; (setf *screenshot-path* "~/Pictures/Screenshots/Screenshot from %Y-%m-%d %H-%M-%S.png")
 
 ;;; --- X11 アプリ: xwayland-satellite を起動して DISPLAY を設定する (clwwm は XWayland を持たない)
-;; (setenv "DISPLAY" ":1")
-;; (push (lambda () (spawn "xwayland-satellite :1")) *startup-hooks*)
+;; ;; DISPLAY は起動後 (バックエンド作成のあと) に設定する。先に設定すると wlroots が X11 バックエンドを選んでしまう
+;; (push (lambda () (setenv "DISPLAY" ":1") (spawn "xwayland-satellite :1")) *startup-hooks*)
