@@ -33,6 +33,7 @@
      (:file "listener")
      (:file "wm")
      (:file "ime")
+     (:file "eval")
      (:file "input")
      (:file "layer")
      (:file "server")

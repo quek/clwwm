@@ -315,7 +315,7 @@ FN があればウィンドウを引数に呼ぶ。"
   (dolist (hook (reverse *map-hooks*))
     (handler-case (funcall hook w)
       (error (e) (format *error-output* "~&clwwm: map hook error: ~a~%" e))))
-  (when (equal (win-app-id w) *help-app-id*) (setf (win-floating w) t))
+  (when (member (win-app-id w) *floating-app-ids* :test #'equal) (setf (win-floating w) t))
   (when (and (win-floating w) (zerop (win-w w))) (place-floating w))
   (push w *windows*)
   (arrange)
@@ -516,13 +516,14 @@ DOC はショートカット一覧 (Mod+Shift+/) に出す説明。"
   "ghostty --gtk-single-instance=false --class=clwwm.help --title=ショートカット -e sh -c 'cat ~a; read _'"
   "ショートカット一覧を出すコマンド。~a が一覧のファイル名になる。浮動ウィンドウで開く (app-id が clwwm.help のもの)。")
 (defvar *help-app-id* "clwwm.help")
+(defvar *floating-app-ids* '("clwwm.help" "clwwm.eval") "必ず浮動ウィンドウにする app-id")
 
 (defun mod-name () (if (= *mod* +mod-alt+) "Alt" "Super"))
 
 (defun key-label (spec doc)
   "一覧に出すキー表記: Mod を実際のキー名に、keysym 名を記号に直す。"
   (let ((s (uiop:frob-substrings spec '("Mod") (mod-name))))
-    (loop for (from . to) in '(("slash" . "/") ("comma" . ",") ("period" . "."))
+    (loop for (from . to) in '(("slash" . "/") ("comma" . ",") ("period" . ".") ("semicolon" . ";") ("colon" . ":"))
           do (setf s (uiop:frob-substrings s (list from) to)))
     (if (and (search "1-9" doc) (uiop:string-suffix-p s "1"))
         (format nil "~a1-9" (subseq s 0 (1- (length s))))
@@ -556,6 +557,8 @@ DOC はショートカット一覧 (Mod+Shift+/) に出す説明。"
   (bind "Mod+d" (lambda () (spawn *launcher*)) "ランチャーを開く")
   (bind "Mod+p" (lambda () (cycle-output-mode)) "表示するモニターを切り替える (メインのみ / 両方 / サブのみ)")
   (bind "Mod+Shift+slash" #'show-help "このショートカット一覧を開く / 閉じる")
+  (bind "Mod+Shift+semicolon" (lambda () (show-eval-prompt)) "Lisp の式を評価する (Mod+:)")
+  (bind "Mod+colon" (lambda () (show-eval-prompt)))      ; JP 配列では : が単独のキー
   (bind "Mod+Shift+q" #'close-focused "フォーカス中のウィンドウを閉じる")
   (bind "Mod+Shift+e" #'quit "clwwm を終了する")
   (bind "Mod+j" #'focus-next "次のウィンドウへフォーカス")
