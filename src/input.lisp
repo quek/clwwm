@@ -14,7 +14,28 @@
 (defvar *xkb-layout* nil)
 (defvar *xkb-variant* nil)
 (defvar *xkb-options* nil)
+(defvar *numlock* t
+  "キーボードを認識したとき NumLock を on にするか (niri の keyboard { numlock } と同じ)。
+init.lisp で (setf *numlock* nil) にすれば off のまま。")
+
+;; ffi.lisp は reload されないので、ここで宣言する
+(defwl "xkb_keymap_mod_get_index" xkb-keymap-mod-get-index :uint32 (km :pointer) (name :string))
+(defwl "wlr_keyboard_notify_modifiers" wlr-keyboard-notify-modifiers :void
+  (kb :pointer) (depressed :uint32) (latched :uint32) (locked :uint32) (group :uint32))
+
+(defun enable-numlock (kb keymap)
+  "キーボード KB (KEYMAP を設定済み) の NumLock を locked にする。LED も wlroots が点ける。"
+  (let ((idx (xkb-keymap-mod-get-index keymap "Mod2"))
+        (mods (cffi:inc-pointer kb +off-keyboard-modifiers+)))
+    (unless (= idx #xffffffff)          ; XKB_MOD_INVALID
+      (wlr-keyboard-notify-modifiers
+       kb
+       (cffi:mem-aref mods :uint32 0) (cffi:mem-aref mods :uint32 1)
+       (logior (cffi:mem-aref mods :uint32 2) (ash 1 idx))
+       (cffi:mem-aref mods :uint32 3)))))
+
 (defvar *repeat-rate* 25)
+
 (defvar *repeat-delay* 600)
 
 (defconstant +btn-left+ #x110)
@@ -53,6 +74,7 @@
     (unless virtual
       (let ((keymap (make-keymap)))
         (wlr-keyboard-set-keymap kb keymap)
+        (when *numlock* (enable-numlock kb keymap))
         (xkb-keymap-unref keymap))
       (wlr-keyboard-set-repeat-info kb *repeat-rate* *repeat-delay*))
     (listen-until-destroy
