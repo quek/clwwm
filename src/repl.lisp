@@ -77,12 +77,19 @@ C から得る定数の grovel は対象外 (変えたときは再起動が要�
       dir)))
 
 (defun reload ()
-  "作業ツリーのソースを読み直して、稼働中のコンポジタに反映する (状態は保たれる)。
+  "作業ツリーのソースと設定ファイルを読み直して、稼働中のコンポジタに反映する (ウィンドウなどの状態は保たれる)。
 Nix でビルドした実行ファイルは、ビルド時のソースを抱えているので ASDF では更新できない。
 そのため、ソースを 1 ファイルずつ load する。"
   (let ((dir (source-dir)))
     (dolist (f *reload-files*)
       (load (merge-pathnames (format nil "~a.lisp" f) dir)))
+    ;; キーバインドは状態なので、既定 → 設定ファイルの順に作り直す。
+    ;; 起動フックは再登録しても走らない (起動時だけ) ので捨てる。表示モードは今のまま保つ。
+    (let ((*startup-hooks* *startup-hooks*)
+          (mode *output-mode*))
+      (install-default-bindings)
+      (load-user-config)
+      (setf *output-mode* mode))
     (arrange-layers)
     (format t "clwwm: reloaded from ~a~%" dir)
     :reloaded))

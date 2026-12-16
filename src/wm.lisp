@@ -5,6 +5,7 @@
 
 ;;; ---------------------------------------------------------------- 設定値
 (defvar *terminal* "ghostty --gtk-single-instance=false")
+(defvar *terminal-app-id* "com.mitchellh.ghostty" "*terminal* のウィンドウの app-id (Mod+r で、あればフォーカスする)")
 (defvar *launcher* "noctalia msg panel-toggle launcher")
 (defvar *gap* 8)
 (defvar *border* 2)
@@ -397,6 +398,22 @@ FN があればウィンドウを引数に呼ぶ。"
   (setf *layout* (ecase *layout* (:tile :monocle) (:monocle :float) (:float :tile)))
   (arrange))
 
+(defun focus-and-show (w)
+  "W のあるモニターとワークスペースへ移って、W にフォーカスする。"
+  (let ((m (win-monitor w)))
+    (when m
+      (setf *selmon* m
+            (mon-ws m) (win-ws w))
+      (arrange)
+      (focus-window w))))
+
+(defun run-or-focus (app-id command)
+  "app-id が APP-ID のウィンドウがすでにあれば (直近に使ったものを) 前面に出してフォーカスする。
+なければ COMMAND を起動する。"
+  (let ((w (or (find-if (lambda (w) (equal (win-app-id w) app-id)) *mru*)
+               (find-window-by-app-id app-id))))
+    (if w (focus-and-show w) (spawn command))))
+
 (defun view-workspace (n)
   "選択中のモニターのワークスペースを N にする。"
   (when (and *selmon* (<= 1 n *workspace-count*))
@@ -571,7 +588,8 @@ WRITE-FN が (runtime-dir)/FILE-NAME に書いた内容を、COMMAND (~a がそ�
 
 (defun install-default-bindings ()
   (setf *bindings* '())
-  (bind "Mod+Return" (lambda () (spawn *terminal*)) "ターミナルを開く")
+  (bind "Mod+r" (lambda () (run-or-focus *terminal-app-id* *terminal*))
+        "ターミナルを開く (すでにあればフォーカス)")
   (bind "Mod+d" (lambda () (spawn *launcher*)) "ランチャーを開く")
   (bind "Mod+p" #'cycle-output-mode "表示するモニターを切り替える (メインのみ / 両方 / サブのみ)")
   (bind "Mod+Shift+slash" #'show-help "このショートカット一覧を開く / 閉じる")

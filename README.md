@@ -64,7 +64,7 @@ NixOS でセッションとして使う例:
 
 | キー | 動作 |
 |---|---|
-| `Mod+Return` | ターミナル (`*terminal*`、既定 ghostty) |
+| `Mod+r` | ターミナル (`*terminal*`、既定 ghostty)。`*terminal-app-id*` のウィンドウがすでにあれば、新しく起動せずそれにフォーカス |
 | `Mod+d` | ランチャー (`*launcher*`、既定は Noctalia のランチャーパネル) |
 | `Mod+Shift+q` | ウィンドウを閉じる |
 | `Mod+Shift+e` | 終了 |
@@ -160,6 +160,6 @@ Mod を使うキーバインドはコンポジタが先に処理するので、I
 
 ```sh
 nix shell nixpkgs#foot nixpkgs#grim nixpkgs#wtype nixpkgs#wlrctl -c ./run.sh &
-WAYLAND_DISPLAY=wayland-0 wtype -M alt -k Return -m alt         # Mod+Return
+WAYLAND_DISPLAY=wayland-0 wtype -M alt -k r -m alt                 # Mod+r (ターミナル)
 WAYLAND_DISPLAY=wayland-0 grim shot.png                          # 画面を撮る
 ```
