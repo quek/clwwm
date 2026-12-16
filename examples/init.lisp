@@ -21,7 +21,7 @@
 ;; (setf *repeat-rate* 30 *repeat-delay* 400)
 
 ;;; --- 日本語入力 (fcitx5)。アプリの text-input と IME はコンポジタが中継する
-;; (push (lambda () (spawn "fcitx5 -d")) *startup-hooks*)
+;; (push (lambda () (spawn "fcitx5 -d -r")) *startup-hooks*)
 
 ;;; --- キーバインド ("Mod" は Alt (ネスト時) か Super (実機))
 (bind "Mod+b" (lambda () (spawn "firefox")))
@@ -45,3 +45,7 @@
         (spawn "swaybg -c '#1a1e2e'")
         (spawn "waybar"))
       *startup-hooks*)
+
+;; ;; Mod+P で 表示するモニターを切り替える (メインのみ → 両方 → サブのみ)
+;; ;; 出力名は起動ログの "output NAME added" で分かる。起動時にメインだけ点けるなら :main。
+;; (setf *main-output* "DP-1" *second-output* "HDMI-A-1" *output-mode* :main)

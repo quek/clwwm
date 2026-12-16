@@ -202,7 +202,7 @@
                    (pw (cffi:mem-ref surface :int +off-surface-current-width+))
                    (ph (cffi:mem-ref surface :int +off-surface-current-height+))
                    (x rx) (y (+ ry rh)))
-              (multiple-value-bind (bx by bw bh) (primary-box)
+              (multiple-value-bind (bx by bw bh) (mon-box (monitor-at rx ry))
                 (when (> (+ y ph) (+ by bh)) (setf y (- ry ph)))
                 (setf x (max bx (min x (- (+ bx bw) pw)))))
               (wlr-scene-node-set-position tree x y)

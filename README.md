@@ -74,7 +74,11 @@ NixOS でセッションとして使う例:
 | `Mod+space` | レイアウト切替 (tile → monocle → float) |
 | `Mod+f` | フルスクリーン |
 | `Mod+Shift+space` | フローティング切替 |
-| `Mod+1..9` / `Mod+Shift+1..9` | ワークスペース表示 / ウィンドウを送る |
+| `Mod+1..9` / `Mod+Shift+1..9` | 選択中モニターのワークスペース表示 / ウィンドウを送る (ワークスペースはモニターごとに独立) |
+| `Mod+,` / `Mod+.` | 前 / 次のモニターへ移る (カーソルも移る) |
+| `Mod+Shift+,` / `Mod+Shift+.` | ウィンドウを前 / 次のモニターへ送る |
+| `Mod+p` | 表示するモニターの切り替え: メインのみ → 両方 → サブのみ (`*main-output*` `*second-output*` `*output-mode*`) |
+| `Mod+Shift+/` (= `Mod+?`) | ショートカット一覧を開く / 閉じる (`bind` の第 3 引数が説明文) |
 | `Mod+左ドラッグ` / `Mod+右ドラッグ` | 移動 / リサイズ (フローティングになる) |
 
 ## 設定
@@ -94,7 +98,8 @@ fcitx5 (+ fcitx5-mozc など) を使う。コンポジタは text-input-v3 (ア�
 IME が取ったキーボードグラブにキーを流し、候補窓を入力位置の下に出す。
 
 1. NixOS なら `i18n.inputMethod = { enable = true; type = "fcitx5"; fcitx5.waylandFrontend = true; fcitx5.addons = [ pkgs.fcitx5-mozc ]; };`
-2. 起動時に fcitx5 を立ち上げる。`init.lisp` に `(push (lambda () (spawn "fcitx5 -d")) *startup-hooks*)`
+2. 起動時に fcitx5 を立ち上げる。`init.lisp` に `(push (lambda () (spawn "fcitx5 -d -r")) *startup-hooks*)`
+   (別セッションで fcitx5 が動いていると、新しい fcitx5 は起動できず、そのセッションの Wayland に繋がったままになる。`-r` で置き換える)
 3. アプリ側は text-input-v3 を使うもの (foot、Firefox、GTK4 など) がそのまま動く。
    GTK3 / Qt は `GTK_IM_MODULE=wayland` / `QT_IM_MODULE=wayland` (または `fcitx`) を設定する。
 
@@ -118,7 +123,7 @@ Mod を使うキーバインドはコンポジタが先に処理するので、I
 
 ### 設計メモ
 
-- 状態は特殊変数 (`*windows*` `*focused*` `*ws*` …)。REPL から直接見て、直接直せる。
+- 状態は特殊変数 (`*windows*` `*focused*` `*selmon*` …)。REPL から直接見て、直接直せる。
 - Swank は `:fd-handler` 方式。wl のイベントループ上の 10ms タイマから `serve-event` を回すので、
   REPL からの評価が Wayland と同じスレッドで走り、wlroots を安全に呼べる。
 - C のコールバックは `dispatch-listener` ひとつだけ。listener のアドレスから Lisp のクロージャを引く。
@@ -133,7 +138,7 @@ Mod を使うキーバインドはコンポジタが先に処理するので、I
 
 ## 既知の制限
 
-- ウィンドウはプライマリ出力 (最初の出力) だけに配置する。複数モニタの扱いは未対応。
+- レイアウト設定 (`*layout*` `*mfact*` `*nmaster*`) は全モニター共通。モニターごとに持つのは、ワークスペースと layer surface (バーなど) の領域。
 - GPU を使うクライアントは wlroots (GLES2 / dmabuf) 任せ。Vulkan レンダラは未検証。
 - 実機 (DRM) バックエンドは未テスト。開発はネスト実行で行っている。
 - XWayland 未対応。

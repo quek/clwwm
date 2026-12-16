@@ -184,7 +184,10 @@
       (arrange))))
 
 (defun end-grab ()
-  (setf *grab* nil)
+  (let ((w (and *grab* (grab-win *grab*))))
+    (setf *grab* nil)
+    ;; ドラッグで別のモニターへ持っていったら、そのモニターのウィンドウにする
+    (when (and w (win-mapped w)) (update-win-monitor w)))
   (set-cursor-image "default"))
 
 (defvar *drag-icon* nil "ドラッグ中のアイコンの scene tree")
@@ -211,6 +214,11 @@
                            (max 120 (round (+ gw (- cx (car (grab-start *grab*))))))
                            (max 80 (round (+ gh (- cy (cdr (grab-start *grab*)))))))))))
       (t
+       ;; カーソルのあるモニターが選択中のモニターになる
+       (let ((m (monitor-at cx cy)))
+         (when (and m (not (eq m *selmon*)))
+           (setf *selmon* m)
+           (when *focus-follows-mouse* (refocus))))
        (multiple-value-bind (w surface sx sy) (desktop-at cx cy)
          (cond
            ((null surface)

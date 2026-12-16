@@ -15,26 +15,32 @@
 (defun ls-keyboard-interactive (ls)
   (cffi:mem-ref (ls-surface ls) :int +off-lsurf-current-keyboard-interactive+))
 
+(defun arrange-output-layers (m)
+  "モニター M の出力に属する layer surface を配置し、exclusive zone を引いた usable box (x y w h) を返す。"
+  (multiple-value-bind (fx fy fw fh) (mon-box m)
+    (with-box (full)
+      (with-box (usable)
+        (set-box full fx fy fw fh)
+        (set-box usable fx fy fw fh)
+        (let ((mine (remove-if-not
+                     (lambda (ls)
+                       (cffi:pointer-eq (cffi:mem-ref (ls-surface ls) :pointer +off-lsurf-output+)
+                                        (mon-output m)))
+                     *lsurfaces*)))
+          (flet ((configure (ls)
+                   (when (cffi:mem-ref (ls-surface ls) :bool +off-lsurf-initialized+)
+                     (wlr-scene-layer-surface-v1-configure (ls-scene ls) full usable))))
+            ;; exclusive zone を持つものを先に (usable を縮めるため)、残りはあとで
+            (let ((ordered (sort mine #'> :key #'ls-layer)))
+              (dolist (ls ordered) (when (plusp (ls-zone ls)) (configure ls)))
+              (dolist (ls ordered) (unless (plusp (ls-zone ls)) (configure ls))))))
+        (multiple-value-list (box-values usable))))))
+
 (defun arrange-layers ()
-  "layer surface を配置し、exclusive zone を引いた *usable-box* を更新して再配置する。"
-  (let ((primary (first *outputs*)))
-    (cond
-      ((null primary) (setf *usable-box* nil))
-      (t
-       (multiple-value-bind (fx fy fw fh) (output-box primary)
-         (with-box (full)
-           (with-box (usable)
-             (set-box full fx fy fw fh)
-             (set-box usable fx fy fw fh)
-             (flet ((configure (ls)
-                      (when (cffi:mem-ref (ls-surface ls) :bool +off-lsurf-initialized+)
-                        (wlr-scene-layer-surface-v1-configure (ls-scene ls) full usable))))
-               ;; exclusive zone を持つものを先に (usable を縮めるため)、残りはあとで
-               (let ((ordered (sort (copy-list *lsurfaces*) #'> :key #'ls-layer)))
-                 (dolist (ls ordered) (when (plusp (ls-zone ls)) (configure ls)))
-                 (dolist (ls ordered) (unless (plusp (ls-zone ls)) (configure ls)))))
-             (setf *usable-box* (multiple-value-list (box-values usable))))))))
-    (arrange)))
+  "全モニターの layer surface を配置し、モニターごとの usable box を更新して再配置する。"
+  (dolist (m *monitors*)
+    (setf (mon-usable m) (arrange-output-layers m)))
+  (arrange))
 
 (defun focus-layer (ls)
   (setf *layer-focus* ls)
@@ -55,7 +61,10 @@
      (sig base +off-xdg-surface-destroy+)
      (list (cons (sig surface +off-surface-commit+)
                  (fn0 (when (cffi:mem-ref base :bool +off-xdg-surface-initial-commit+)
-                        (multiple-value-bind (ax ay aw ah) (primary-box)
+                        (multiple-value-bind (ax ay aw ah)
+                            (cffi:with-foreign-objects ((rx :int) (ry :int))
+                              (wlr-scene-node-coords parent-tree rx ry)
+                              (mon-box (monitor-at (cffi:mem-ref rx :int) (cffi:mem-ref ry :int))))
                           (with-box (b)
                             ;; 制約ボックスは親 (ルート surface) の座標系で渡す必要がある
                             (cffi:with-foreign-objects ((rx :int) (ry :int))
@@ -67,8 +76,9 @@
 (defun handle-new-layer-surface (lsurface)
   (let ((output (cffi:mem-ref lsurface :pointer +off-lsurf-output+)))
     (when (cffi:null-pointer-p output)
-      (if *outputs*
-          (setf (cffi:mem-ref lsurface :pointer +off-lsurf-output+) (first *outputs*))
+      (if (and *selmon* (mon-output *selmon*))
+          ;; 出力の指定がなければ、選択中のモニターに出す
+          (setf (cffi:mem-ref lsurface :pointer +off-lsurf-output+) (mon-output *selmon*))
           (progn (wlr-layer-surface-v1-destroy lsurface)
                  (return-from handle-new-layer-surface))))
     (let* ((layer (layer-index (cffi:mem-ref lsurface :int +off-lsurf-pending-layer+)))

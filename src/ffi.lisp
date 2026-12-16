@@ -77,6 +77,8 @@
 ;;; ---- wlroots: scene
 (defwl "wlr_scene_create" wlr-scene-create :pointer)
 (defwl "wlr_scene_attach_output_layout" wlr-scene-attach-output-layout :pointer (s :pointer) (l :pointer))
+(defwl "wlr_scene_output_destroy" wlr-scene-output-destroy :void (so :pointer))
+(defwl "wlr_output_layout_remove" wlr-output-layout-remove :void (l :pointer) (o :pointer))
 (defwl "wlr_scene_output_create" wlr-scene-output-create :pointer (s :pointer) (o :pointer))
 (defwl "wlr_scene_output_layout_add_output" wlr-scene-output-layout-add-output :void
   (sol :pointer) (lo :pointer) (so :pointer))
@@ -113,6 +115,7 @@
 (defwl "wlr_cursor_attach_output_layout" wlr-cursor-attach-output-layout :void (c :pointer) (l :pointer))
 (defwl "wlr_cursor_attach_input_device" wlr-cursor-attach-input-device :void (c :pointer) (d :pointer))
 (defwl "wlr_cursor_move" wlr-cursor-move :void (c :pointer) (d :pointer) (dx :double) (dy :double))
+(defwl "wlr_cursor_warp" wlr-cursor-warp :bool (c :pointer) (d :pointer) (x :double) (y :double))
 (defwl "wlr_cursor_warp_absolute" wlr-cursor-warp-absolute :void
   (c :pointer) (d :pointer) (x :double) (y :double))
 (defwl "wlr_cursor_set_xcursor" wlr-cursor-set-xcursor :void (c :pointer) (m :pointer) (name :string))

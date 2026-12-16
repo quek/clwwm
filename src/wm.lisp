@@ -38,7 +38,7 @@
 (defstruct (win (:conc-name win-))
   toplevel base surface container tree borders
   (x 0) (y 0) (w 0) (h 0)
-  (ws 1) floating fullscreen mapped
+  (ws 1) mon floating fullscreen mapped
   sent-w sent-h
   last-geometry saved-geo)
 
@@ -49,7 +49,6 @@
 (defvar *grab* nil "現在の grab (NIL = パススルー)")
 (defvar *mru* '() "フォーカス履歴 (新しい順)")
 (defvar *focused* nil)
-(defvar *ws* 1 "現在のワークスペース")
 (defvar *container-table* (make-hash-table :test 'eql) "container tree のアドレス -> win")
 
 (defmacro with-box ((var) &body body)
@@ -64,8 +63,17 @@
   (values (cffi:mem-aref b :int 0) (cffi:mem-aref b :int 1)
           (cffi:mem-aref b :int 2) (cffi:mem-aref b :int 3)))
 
-(defvar *outputs* '() "有効な wlr_output* (先頭がプライマリ)")
-(defvar *usable-box* nil "layer-shell の exclusive zone を引いた (x y w h)。NIL なら出力全体。")
+(defstruct (mon (:conc-name mon-))
+  "モニター (出力ごとに 1 つ)。ワークスペースはモニターごとに独立。
+OUTPUT は抜かれている間 NIL。構造体は名前で残るので、再接続 / VT 復帰で状態が戻る。
+USABLE は layer-shell の exclusive zone を引いた (x y w h) (NIL なら出力全体)。
+ACTIVE は画面に使っている (レイアウトに入っている) とき T。接続されていても Mod+P で切ると NIL。"
+  name output (ws 1) usable
+  active scene-output frame-listener)
+(defvar *monitor-table* (make-hash-table :test 'equal) "出力名 -> mon (抜けても残る)")
+(defvar *monitors* '() "使っているモニター (接続順。先頭がプライマリ)")
+(defvar *all-monitors* '() "接続されている全モニター (使っていないものも含む、接続順)")
+(defvar *selmon* nil "選択中のモニター: 新しいウィンドウが開き、ワークスペース操作が効く")
 (defstruct (lsurf (:conc-name ls-))
   "layer-shell の surface。surface = wlr_layer_surface_v1*, scene = その scene 要素。"
   surface scene layer)
@@ -77,18 +85,32 @@
     (wlr-output-layout-get-box *output-layout* output b)
     (box-values b)))
 
-(defun primary-box ()
-  "プライマリ出力の (values x y w h)。出力が無ければ全て 0。"
-  (if (and *output-layout* *outputs*)
-      (output-box (first *outputs*))
+(defun mon-box (m)
+  "モニター M の (values x y w h) (出力全体)。出力が無ければ全て 0。"
+  (if (and m (mon-output m))
+      (output-box (mon-output m))
       (values 0 0 0 0)))
 
-(defun usable-area ()
-  "(values x y w h): ウィンドウを配置できる領域 (プライマリ出力から bar 等を除いたもの)。
-ウィンドウは現状プライマリ出力だけに置く。"
-  (if (and *usable-box* *outputs*)
-      (values-list *usable-box*)
-      (primary-box)))
+(defun usable-area (&optional (m *selmon*))
+  "(values x y w h): モニター M でウィンドウを配置できる領域 (bar 等を除いたもの)。"
+  (if (and m (mon-usable m))
+      (values-list (mon-usable m))
+      (mon-box m)))
+
+(defun monitor-at (x y)
+  "レイアウト座標 (X, Y) を含むモニター。なければ選択中のモニター。"
+  (or (find-if (lambda (m)
+                 (multiple-value-bind (bx by bw bh) (mon-box m)
+                   (and (<= bx x) (< x (+ bx bw)) (<= by y) (< y (+ by bh)))))
+               *monitors*)
+      *selmon*))
+
+(defun win-monitor (w)
+  "W が属するモニター。そのモニターが抜けている間は先頭のモニターに載る。"
+  (or (find (win-mon w) *monitors* :key #'mon-name :test #'equal)
+      (first *monitors*)))
+
+(defun current-ws () (if *selmon* (mon-ws *selmon*) 1))
 
 (defun win-title (w)
   (let ((p (cffi:mem-ref (win-toplevel w) :pointer +off-toplevel-title+)))
@@ -100,12 +122,16 @@
 
 (defmethod print-object ((w win) s)
   (print-unreadable-object (w s :type t)
-    (format s "~a ws~a ~dx~d+~d+~d~:[~; float~]~:[~; full~]"
-            (or (win-app-id w) (win-title w) "?") (win-ws w)
+    (format s "~a ~a/ws~a ~dx~d+~d+~d~:[~; float~]~:[~; full~]"
+            (or (win-app-id w) (win-title w) "?") (win-mon w) (win-ws w)
             (win-w w) (win-h w) (win-x w) (win-y w) (win-floating w) (win-fullscreen w))))
 
-(defun visible-p (w) (and (win-mapped w) (= (win-ws w) *ws*)))
-(defun visible-windows () (remove-if-not #'visible-p *windows*))
+(defun visible-p (w)
+  (and (win-mapped w)
+       (let ((m (win-monitor w))) (and m (= (win-ws w) (mon-ws m))))))
+(defun visible-windows (&optional (m *selmon*))
+  "モニター M に見えているウィンドウ。"
+  (remove-if-not (lambda (w) (and (visible-p w) (eq (win-monitor w) m))) *windows*))
 
 ;;; ---------------------------------------------------------------- 描画ヘルパ
 (defun color-array (color fn)
@@ -165,18 +191,17 @@
   (destructuring-bind (x y w h) rect
     (list (+ x d) (+ y d) (max 1 (- w (* 2 d))) (max 1 (- h (* 2 d))))))
 
-(defun arrange ()
-  "現在のワークスペースの全ウィンドウを配置し直す。"
-  (multiple-value-bind (ax ay aw ah) (usable-area)
+(defun arrange-monitor (m)
+  "モニター M に見えているウィンドウを配置し直す。"
+  (multiple-value-bind (ax ay aw ah) (usable-area m)
     (when (and (plusp aw) (plusp ah))
-      (dolist (w *windows*)
-        (wlr-scene-node-set-enabled (win-container w) (visible-p w)))
-      (let* ((vis (visible-windows))
+      (let* ((vis (visible-windows m))
              (tiled (remove-if (lambda (w) (or (win-floating w) (win-fullscreen w))) vis))
              (half (floor *gap* 2))
              (area (inset (list ax ay aw ah) half)))
-        (dolist (w vis)
-          (when (win-fullscreen w) (set-geometry w ax ay aw ah)))
+        (multiple-value-bind (fx fy fw fh) (mon-box m)
+          (dolist (w vis)
+            (when (win-fullscreen w) (set-geometry w fx fy fw fh))))
         (case *layout*
           (:monocle
            (dolist (w tiled)
@@ -192,6 +217,12 @@
           (when (and (win-floating w) (not (win-fullscreen w)))
             (set-geometry w (win-x w) (win-y w) (win-w w) (win-h w))))))))
 
+(defun arrange ()
+  "全モニターのウィンドウを配置し直す。"
+  (dolist (w *windows*)
+    (wlr-scene-node-set-enabled (win-container w) (visible-p w)))
+  (mapc #'arrange-monitor *monitors*))
+
 ;;; ---------------------------------------------------------------- フォーカス
 (defun focus-window (w)
   "W にキーボードフォーカスを与える (NIL ならフォーカス解除)。"
@@ -204,6 +235,7 @@
       (setf *focused* w))
     (cond
       (w
+       (setf *selmon* (or (win-monitor w) *selmon*))
        (setf *mru* (cons w (remove w *mru*)))
        (wlr-scene-node-raise-to-top (win-container w))
        (wlr-xdg-toplevel-set-activated (win-toplevel w) t)
@@ -234,8 +266,9 @@
     (ime-focus-changed surface)))
 
 (defun refocus ()
-  "可視ウィンドウのうち直近のものにフォーカスを移す。"
-  (focus-window (or (find-if #'visible-p *mru*) (first (visible-windows)))))
+  "選択中のモニターのウィンドウのうち直近のものにフォーカスを移す。"
+  (let ((vis (visible-windows)))
+    (focus-window (or (find-if (lambda (w) (member w vis)) *mru*) (first vis)))))
 
 (defun focus-cycle (dir)
   (let* ((vis (visible-windows)) (n (length vis)))
@@ -264,8 +297,8 @@ FN があればウィンドウを引数に呼ぶ。"
           *map-hooks*)))
 
 (defun place-floating (w)
-  "浮動ウィンドウの初期位置: クライアントの希望サイズで、作業領域の中央。"
-  (multiple-value-bind (ax ay aw ah) (usable-area)
+  "浮動ウィンドウの初期位置: クライアントの希望サイズで、そのモニターの作業領域の中央。"
+  (multiple-value-bind (ax ay aw ah) (usable-area (win-monitor w))
     (let* ((base (win-base w))
            (gw (+ (cffi:mem-ref base :int (+ +off-xdg-surface-geometry+ 8)) (* 2 *border*)))
            (gh (+ (cffi:mem-ref base :int (+ +off-xdg-surface-geometry+ 12)) (* 2 *border*)))
@@ -275,10 +308,13 @@ FN があればウィンドウを引数に呼ぶ。"
             (win-w w) gw (win-h w) gh))))
 
 (defun manage-window (w)
-  (setf (win-mapped w) t (win-ws w) *ws*)
+  (setf (win-mapped w) t
+        (win-mon w) (and *selmon* (mon-name *selmon*))
+        (win-ws w) (current-ws))
   (dolist (hook (reverse *map-hooks*))
     (handler-case (funcall hook w)
       (error (e) (format *error-output* "~&clwwm: map hook error: ~a~%" e))))
+  (when (equal (win-app-id w) *help-app-id*) (setf (win-floating w) t))
   (when (and (win-floating w) (zerop (win-w w))) (place-floating w))
   (push w *windows*)
   (arrange)
@@ -354,10 +390,56 @@ FN があればウィンドウを引数に呼ぶ。"
   (arrange))
 
 (defun view-workspace (n)
-  (when (<= 1 n *workspace-count*)
-    (setf *ws* n)
+  "選択中のモニターのワークスペースを N にする。"
+  (when (and *selmon* (<= 1 n *workspace-count*))
+    (setf (mon-ws *selmon*) n)
     (arrange)
     (refocus)))
+
+(defun adjacent-monitor (dir)
+  "選択中のモニターから DIR (1 / -1) 個隣のモニター。1 つしかなければ NIL。"
+  (let ((n (length *monitors*)))
+    (when (and *selmon* (> n 1))
+      (nth (mod (+ (position *selmon* *monitors*) dir) n) *monitors*))))
+
+(defun focus-monitor (dir)
+  "隣のモニターへ移る。カーソルもそのモニターの中央へ移す。"
+  (let ((m (adjacent-monitor dir)))
+    (when m
+      (setf *selmon* m)
+      (multiple-value-bind (x y w h) (mon-box m)
+        (wlr-cursor-warp *cursor* (cffi:null-pointer)
+                         (float (+ x (floor w 2)) 1d0) (float (+ y (floor h 2)) 1d0)))
+      (refocus))))
+
+(defun move-to-monitor (w m)
+  "W をモニター M の現在のワークスペースへ移す。"
+  (setf (win-mon w) (mon-name m)
+        (win-ws w) (mon-ws m)
+        (win-last-geometry w) nil)
+  (when (win-floating w)
+    ;; 浮動ウィンドウは新しいモニターの中央へ
+    (multiple-value-bind (ax ay aw ah) (usable-area m)
+      (setf (win-w w) (min (win-w w) aw)
+            (win-h w) (min (win-h w) ah)
+            (win-x w) (+ ax (floor (- aw (win-w w)) 2))
+            (win-y w) (+ ay (floor (- ah (win-h w)) 2)))))
+  (arrange))
+
+(defun send-to-monitor (dir &optional (w (focused-or-nil)))
+  "W を隣のモニターへ送る。"
+  (let ((m (adjacent-monitor dir)))
+    (when (and w m)
+      (move-to-monitor w m)
+      (refocus))))
+
+(defun update-win-monitor (w)
+  "W の中心があるモニターを W の持ち主にする (ドラッグ移動のあと用)。"
+  (let ((m (monitor-at (+ (win-x w) (floor (win-w w) 2)) (+ (win-y w) (floor (win-h w) 2)))))
+    (when (and m (not (eq m (win-monitor w))))
+      (setf (win-mon w) (mon-name m) (win-ws w) (mon-ws m))
+      (setf *selmon* m)
+      (arrange))))
 
 (defun send-to-workspace (n &optional (w (focused-or-nil)))
   (when (and w (<= 1 n *workspace-count*))
@@ -386,7 +468,7 @@ FN があればウィンドウを引数に呼ぶ。"
 (defconstant +mod-logo+ 64)
 
 (defvar *mod* +mod-alt+ "Mod キーの修飾マスク (起動時に決定。ネスト実行時は Alt、実機は Logo)")
-(defvar *bindings* '() "(mask use-mod-p keysym . function) のリスト")
+(defvar *bindings* '() "(mask use-mod-p keysym function spec doc) のリスト")
 
 (defun parse-binding (spec)
   "\"Mod+Shift+q\" -> (values mask use-mod-p keysym)"
@@ -410,46 +492,94 @@ FN があればウィンドウを引数に呼ぶ。"
                                                   (= (third b) sym)))
                                 *bindings*))))
 
-(defun bind (spec fn)
-  "SPEC (例: \"Mod+Shift+q\") に FN (引数なし) を割り当てる。同じキーは上書き。"
+(defun bind (spec fn &optional doc)
+  "SPEC (例: \"Mod+Shift+q\") に FN (引数なし) を割り当てる。同じキーは上書き。
+DOC はショートカット一覧 (Mod+Shift+/) に出す説明。"
   (unbind spec)
   (multiple-value-bind (mask use-mod sym) (parse-binding spec)
-    (push (list* mask use-mod sym fn) *bindings*)
+    (push (list mask use-mod sym fn spec doc) *bindings*)
     spec))
 
 (defun dispatch-binding (mods sym)
   "MODS/SYM に束縛があれば実行して T を返す。"
   (let ((mods (logand mods (logior +mod-shift+ +mod-ctrl+ +mod-alt+ +mod-logo+))))
     (dolist (b *bindings* nil)
-      (destructuring-bind (mask use-mod bsym . fn) b
+      (destructuring-bind (mask use-mod bsym fn &rest rest) b
+        (declare (ignore rest))
         (when (and (= bsym sym)
                    (= mods (logior mask (if use-mod *mod* 0))))
           (funcall fn)
           (return t))))))
 
+(defvar *help-command*
+  "ghostty --gtk-single-instance=false --class=clwwm.help --title=ショートカット -e sh -c 'cat ~a; read _'"
+  "ショートカット一覧を出すコマンド。~a が一覧のファイル名になる。浮動ウィンドウで開く (app-id が clwwm.help のもの)。")
+(defvar *help-app-id* "clwwm.help")
+
+(defun mod-name () (if (= *mod* +mod-alt+) "Alt" "Super"))
+
+(defun key-label (spec doc)
+  "一覧に出すキー表記: Mod を実際のキー名に、keysym 名を記号に直す。"
+  (let ((s (uiop:frob-substrings spec '("Mod") (mod-name))))
+    (loop for (from . to) in '(("slash" . "/") ("comma" . ",") ("period" . "."))
+          do (setf s (uiop:frob-substrings s (list from) to)))
+    (if (and (search "1-9" doc) (uiop:string-suffix-p s "1"))
+        (format nil "~a1-9" (subseq s 0 (1- (length s))))
+        s)))
+
+(defun help-text ()
+  "登録済みのバインドを 1 行ずつの文字列にする (説明のあるものだけ)。"
+  (with-output-to-string (s)
+    (format s "  clwwm ショートカット  (Mod = ~a)~%~%" (mod-name))
+    (dolist (b (reverse *bindings*))
+      (destructuring-bind (mask use-mod sym fn spec doc) b
+        (declare (ignore mask use-mod sym fn))
+        (when doc
+          (format s "  ~22a ~a~%" (key-label spec doc) doc))))
+    (format s "~%  [Enter] で閉じる~%")))
+
+(defun show-help ()
+  "ショートカット一覧を浮動ウィンドウで開く。すでに開いていれば閉じる。"
+  (let ((open (find *help-app-id* *windows* :key #'win-app-id :test #'equal)))
+    (if open
+        (wlr-xdg-toplevel-send-close (win-toplevel open))
+        (let ((file (format nil "~a/clwwm-help.txt"
+                            (or (uiop:getenv "XDG_RUNTIME_DIR") "/tmp"))))
+          (with-open-file (out file :direction :output :if-exists :supersede :external-format :utf-8)
+            (write-string (help-text) out))
+          (spawn (format nil *help-command* file))))))
+
 (defun install-default-bindings ()
   (setf *bindings* '())
-  (bind "Mod+Return" (lambda () (spawn *terminal*)))
-  (bind "Mod+d" (lambda () (spawn *launcher*)))
-  (bind "Mod+Shift+q" #'close-focused)
-  (bind "Mod+Shift+e" #'quit)
-  (bind "Mod+j" #'focus-next)
-  (bind "Mod+k" #'focus-prev)
-  (bind "Mod+Tab" #'focus-next)
-  (bind "Mod+Shift+j" (lambda () (swap-cycle 1)))
-  (bind "Mod+Shift+k" (lambda () (swap-cycle -1)))
-  (bind "Mod+Shift+Return" #'zoom)
-  (bind "Mod+h" (lambda () (adjust-mfact -0.05)))
-  (bind "Mod+l" (lambda () (adjust-mfact 0.05)))
-  (bind "Mod+i" (lambda () (adjust-nmaster 1)))
-  (bind "Mod+o" (lambda () (adjust-nmaster -1)))
-  (bind "Mod+space" #'cycle-layout)
-  (bind "Mod+f" #'toggle-fullscreen)
-  (bind "Mod+Shift+space" #'toggle-floating)
+  (bind "Mod+Return" (lambda () (spawn *terminal*)) "ターミナルを開く")
+  (bind "Mod+d" (lambda () (spawn *launcher*)) "ランチャーを開く")
+  (bind "Mod+p" (lambda () (cycle-output-mode)) "表示するモニターを切り替える (メインのみ / 両方 / サブのみ)")
+  (bind "Mod+Shift+slash" #'show-help "このショートカット一覧を開く / 閉じる")
+  (bind "Mod+Shift+q" #'close-focused "フォーカス中のウィンドウを閉じる")
+  (bind "Mod+Shift+e" #'quit "clwwm を終了する")
+  (bind "Mod+j" #'focus-next "次のウィンドウへフォーカス")
+  (bind "Mod+k" #'focus-prev "前のウィンドウへフォーカス")
+  (bind "Mod+Tab" #'focus-next "次のウィンドウへフォーカス")
+  (bind "Mod+Shift+j" (lambda () (swap-cycle 1)) "次のウィンドウと入れ替える")
+  (bind "Mod+Shift+k" (lambda () (swap-cycle -1)) "前のウィンドウと入れ替える")
+  (bind "Mod+Shift+Return" #'zoom "マスター (左の大きい領域) にする")
+  (bind "Mod+h" (lambda () (adjust-mfact -0.05)) "マスター領域を狭くする")
+  (bind "Mod+l" (lambda () (adjust-mfact 0.05)) "マスター領域を広くする")
+  (bind "Mod+i" (lambda () (adjust-nmaster 1)) "マスターのウィンドウ数を増やす")
+  (bind "Mod+o" (lambda () (adjust-nmaster -1)) "マスターのウィンドウ数を減らす")
+  (bind "Mod+space" #'cycle-layout "レイアウトを切り替える (タイル / モノクル / 浮動)")
+  (bind "Mod+f" #'toggle-fullscreen "全画面にする / 戻す")
+  (bind "Mod+Shift+space" #'toggle-floating "浮動 / タイルを切り替える")
+  (bind "Mod+comma" (lambda () (focus-monitor -1)) "前のモニターへ移る")
+  (bind "Mod+period" (lambda () (focus-monitor 1)) "次のモニターへ移る")
+  (bind "Mod+Shift+comma" (lambda () (send-to-monitor -1)) "ウィンドウを前のモニターへ送る")
+  (bind "Mod+Shift+period" (lambda () (send-to-monitor 1)) "ウィンドウを次のモニターへ送る")
   (loop for n from 1 to 9
         do (let ((n n))
-             (bind (format nil "Mod+~d" n) (lambda () (view-workspace n)))
-             (bind (format nil "Mod+Shift+~d" n) (lambda () (send-to-workspace n))))))
+             (bind (format nil "Mod+~d" n) (lambda () (view-workspace n))
+                   (and (= n 1) "ワークスペース 1-9 を表示する"))
+             (bind (format nil "Mod+Shift+~d" n) (lambda () (send-to-workspace n))
+                   (and (= n 1) "ウィンドウをワークスペース 1-9 へ送る")))))
 
 ;;; ---------------------------------------------------------------- REPL 用の便利関数
 (defun windows ()

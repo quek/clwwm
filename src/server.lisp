@@ -25,38 +25,136 @@
                (wlr-output-state-finish state)))))
     (or (try t) (try nil))))
 
+(defun disable-output (output)
+  (cffi:with-foreign-object (state :uint8 +sizeof-output-state+)
+    (wlr-output-state-init state)
+    (wlr-output-state-set-enabled state nil)
+    (prog1 (wlr-output-commit-state output state)
+      (wlr-output-state-finish state))))
+
+(defun refresh-monitors ()
+  "*monitors* を、使っているモニターだけにして作り直す。選択中のモニターも直す。"
+  (setf *monitors* (remove-if-not #'mon-active *all-monitors*))
+  (unless (member *selmon* *monitors*)
+    (setf *selmon* (first *monitors*))))
+
+(defun destroy-layer-surfaces-on (output)
+  (dolist (ls (copy-list *lsurfaces*))
+    (when (cffi:pointer-eq (cffi:mem-ref (ls-surface ls) :pointer +off-lsurf-output+) output)
+      (wlr-layer-surface-v1-destroy (ls-surface ls)))))
+
+(defun activate-monitor (m)
+  "M の出力を有効にして、レイアウト (= 画面) に加える。成功したら T。"
+  (let ((output (mon-output m)))
+    (cond
+      ((mon-active m) t)
+      ((not (enable-output output))
+       (log-line "clwwm: output ~a: failed to enable (modeset commit rejected)" (mon-name m))
+       nil)
+      (t
+       (let* ((layout-output (wlr-output-layout-add-auto *output-layout* output))
+              (scene-output (wlr-scene-output-create *scene* output)))
+         (wlr-scene-output-layout-add-output *scene-layout* layout-output scene-output)
+         (setf (mon-scene-output m) scene-output
+               (mon-usable m) nil
+               (mon-active m) t
+               (mon-frame-listener m)
+               (add-listener (sig output +off-output-frame+)
+                             (fn0 (wlr-scene-output-commit scene-output (cffi:null-pointer))
+                                  (cffi:with-foreign-object (ts :long 2)
+                                    (clock-monotonic-timespec ts)
+                                    (wlr-scene-output-send-frame-done scene-output ts))))))
+       (refresh-monitors)
+       (log-line "clwwm: output ~a added" (mon-name m))
+       (arrange-layers)
+       t))))
+
+(defun deactivate-monitor (m)
+  "M を画面から外す (出力は接続されたまま)。ウィンドウは残りのモニターへ移す。"
+  (when (mon-active m)
+    (let ((output (mon-output m)))
+      (setf (mon-active m) nil)
+      (remove-listener (mon-frame-listener m))
+      (setf (mon-frame-listener m) nil)
+      (refresh-monitors)
+      (destroy-layer-surfaces-on output)
+      (when *monitors*
+        (dolist (w (copy-list *windows*))
+          (when (equal (win-mon w) (mon-name m))
+            (move-to-monitor w (first *monitors*)))))
+      (wlr-scene-output-destroy (mon-scene-output m))
+      (setf (mon-scene-output m) nil)
+      ;; レイアウトから外すと wl_output グローバルも消え、クライアント (bar など) が
+      ;; そのモニターを片付ける。
+      (wlr-output-layout-remove *output-layout* output)
+      (disable-output output)
+      (log-line "clwwm: output ~a off" (mon-name m))
+      (arrange-layers))))
+
+;;; ---- 出力の切り替え (Mod+P): メインのみ -> 両方 -> サブのみ
+(defvar *main-output* nil "メインの出力名 (例: \"DP-3\")。NIL なら最初に接続されたもの")
+(defvar *second-output* nil "サブの出力名。NIL ならメイン以外で最初に接続されたもの")
+(defvar *output-mode* nil "NIL (全部使う) / :main / :both / :second。接続のたびに適用される。")
+
+(defun main-and-second ()
+  (let* ((all *all-monitors*)
+         (main (or (find *main-output* all :key #'mon-name :test #'equal) (first all)))
+         (second (or (find *second-output* (remove main all) :key #'mon-name :test #'equal)
+                     (first (remove main all)))))
+    (values main second)))
+
+(defun wanted-monitors ()
+  "*output-mode* で使うべきモニター。接続されていれば最低 1 つは返す。"
+  (multiple-value-bind (main second) (main-and-second)
+    (let ((wanted (case *output-mode*
+                    (:main (list main))
+                    (:second (list (or second main)))
+                    (t *all-monitors*))))
+      (remove nil wanted))))
+
+(defun apply-output-mode ()
+  (let ((wanted (wanted-monitors)))
+    ;; 先に点けてから消す (使っているモニターが常に 1 つはあるように)
+    (dolist (m wanted) (activate-monitor m))
+    (dolist (m (copy-list *all-monitors*))
+      (unless (member m wanted) (deactivate-monitor m)))
+    (arrange-layers)))
+
+(defun set-output-mode (mode)
+  "MODE: :main / :both / :second / NIL"
+  (setf *output-mode* mode)
+  (apply-output-mode)
+  mode)
+
+(defun cycle-output-mode ()
+  (set-output-mode (case *output-mode* (:main :both) (:both :second) (:second :main) (t :second))))
+
 (defun handle-new-output (output)
   (unless (wlr-output-init-render output *allocator* *renderer*)
     (log-line "clwwm: output ~a: failed to initialize rendering" (output-name output))
     (return-from handle-new-output))
-  (unless (enable-output output)
-    (log-line "clwwm: output ~a: failed to enable (modeset commit rejected)" (output-name output))
-    (return-from handle-new-output))
-  (log-line "clwwm: output ~a added" (output-name output))
-  (let* ((layout-output (wlr-output-layout-add-auto *output-layout* output))
-         (scene-output (wlr-scene-output-create *scene* output)))
-    (wlr-scene-output-layout-add-output *scene-layout* layout-output scene-output)
-    (setf *outputs* (append *outputs* (list output)))
+  (let* ((name (output-name output))
+         (m (or (gethash name *monitor-table*)
+                (setf (gethash name *monitor-table*) (make-mon :name name)))))
+    (setf (mon-output m) output (mon-active m) nil (mon-frame-listener m) nil
+          *all-monitors* (append (remove m *all-monitors*) (list m)))
     (listen-until-destroy
      (sig output +off-output-destroy+)
-     (list (cons (sig output +off-output-frame+)
-                 (fn0 (wlr-scene-output-commit scene-output (cffi:null-pointer))
-                      (cffi:with-foreign-object (ts :long 2)
-                        (clock-monotonic-timespec ts)
-                        (wlr-scene-output-send-frame-done scene-output ts))))
-           (cons (sig output +off-output-request-state+)
+     (list (cons (sig output +off-output-request-state+)
                  (lambda (event)
                    (wlr-output-commit-state
                     output (cffi:mem-ref event :pointer +off-event-request-state-state+))
                    (arrange-layers))))
      (lambda ()
-       (log-line "clwwm: output ~a removed" (output-name output))
-       (setf *outputs* (remove output *outputs* :test #'cffi:pointer-eq))
-       (dolist (ls (copy-list *lsurfaces*))
-         (when (cffi:pointer-eq (cffi:mem-ref (ls-surface ls) :pointer +off-lsurf-output+) output)
-           (wlr-layer-surface-v1-destroy (ls-surface ls))))
+       (log-line "clwwm: output ~a removed" name)
+       (when (mon-frame-listener m) (remove-listener (mon-frame-listener m)))
+       (setf (mon-frame-listener m) nil (mon-scene-output m) nil
+             (mon-active m) nil (mon-output m) nil
+             *all-monitors* (remove m *all-monitors*))
+       (refresh-monitors)
+       (destroy-layer-surfaces-on output)
        (arrange-layers)))
-    (arrange-layers)))
+    (apply-output-mode)))
 
 ;;; ---------------------------------------------------------------- toplevel
 (defun make-borders (container)
