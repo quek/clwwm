@@ -352,6 +352,9 @@ FN があればウィンドウを引数に呼ぶ。"
           (place-floating w)
           (arrange))))))
 
+(defvar *new-window-at* :last
+  ":last = 新しいウィンドウはスタック (右) の末尾に出る / :first = マスター (左) に出る (dwm 風)")
+
 (defun manage-window (w)
   (log-line "map ~a (~a)" (win-app-id w) (win-title w))
   (setf (win-mapped w) t
@@ -362,7 +365,9 @@ FN があればウィンドウを引数に呼ぶ。"
       (error (e) (format *error-output* "~&clwwm: map hook error: ~a~%" e))))
   (when (member (win-app-id w) *floating-app-ids* :test #'equal) (setf (win-floating w) t))
   (when (and (win-floating w) (zerop (win-w w))) (place-floating w))
-  (push w *windows*)
+  (if (eq *new-window-at* :first)
+      (push w *windows*)
+      (setf *windows* (append *windows* (list w))))
   (arrange)
   (float-if-unfit w)
   (when (visible-p w) (focus-window w)))
