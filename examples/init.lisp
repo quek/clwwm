@@ -46,3 +46,7 @@
 
 ;; ;; スクリーンショットの保存先 (strftime 書式。NIL ならクリップボードだけ)
 ;; (setf *screenshot-path* "~/Pictures/Screenshots/Screenshot from %Y-%m-%d %H-%M-%S.png")
+
+;;; --- X11 アプリ: xwayland-satellite を起動して DISPLAY を設定する (clwwm は XWayland を持たない)
+;; (setenv "DISPLAY" ":1")
+;; (push (lambda () (spawn "xwayland-satellite :1")) *startup-hooks*)

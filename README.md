@@ -156,7 +156,7 @@ Mod を使うキーバインドはコンポジタが先に処理するので、I
 - レイアウト設定 (`*layout*` `*mfact*` `*nmaster*`) は全モニター共通。モニターごとに持つのは、ワークスペースと layer surface (バーなど) の領域。
 - GPU を使うクライアントは wlroots (GLES2 / dmabuf) 任せ。Vulkan レンダラは未検証。
 - 実機 (DRM) バックエンドは未テスト。開発はネスト実行で行っている。
-- XWayland 未対応。
+- XWayland 未対応。X11 アプリは `xwayland-satellite` を別に起動して `DISPLAY` を設定すれば動く (`examples/init.lisp` 参照)。
 - Swank は 127.0.0.1 に認証なしで待ち受ける。マルチユーザ環境では `--no-swank` を使うこと。
 - virtual-keyboard / screencopy / data-control / input-method は任意のクライアントに公開している (ロックダウンなし)。
   input-method を悪意あるクライアントが取ると、キー入力を横取りできる。
