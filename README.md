@@ -39,6 +39,7 @@ Emacs なら `M-x slime-connect RET localhost RET 4005`、パッケージは `cl
 ソースを書き換えたら REPL で `(clwwm::reload)` (既定では `Mod+Shift+r` に設定例あり)。状態は保たれる。
 読み込み元は `CLWWM_SRC` (作業ツリーの `src/`) か `clwwm::*source-dir*`。Nix でビルドした実行ファイルを使うときは必ず指定する (`./a` は設定済み)。
 `ffi` `listener` `repl` `eval` `grovel` (C の関数宣言、コールバック、定数) を変えたときだけは再起動が要る。
+ソースファイルを新しく足したときも、一度だけ再起動が要る (`reload` が読む一覧は `repl.lisp` にあり、起動時のものを使うため)。
 
 ### パッケージ / NixOS
 
