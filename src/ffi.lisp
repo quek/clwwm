@@ -4,9 +4,14 @@
 (cffi:define-foreign-library libwayland-server (:unix "libwayland-server.so"))
 (cffi:define-foreign-library libwlroots (:unix "libwlroots-0.19.so"))
 (cffi:define-foreign-library libxkbcommon (:unix "libxkbcommon.so"))
-(cffi:use-foreign-library libwayland-server)
-(cffi:use-foreign-library libwlroots)
-(cffi:use-foreign-library libxkbcommon)
+;; 稼働中にこのファイルを読み直しても、ライブラリを開き直してはいけない。
+;; 開き直すと wlroots の静的な状態が作り直され、次の描画でコンポジタが落ちる。
+(defvar *libraries-loaded* nil)
+(unless *libraries-loaded*
+  (cffi:use-foreign-library libwayland-server)
+  (cffi:use-foreign-library libwlroots)
+  (cffi:use-foreign-library libxkbcommon)
+  (setf *libraries-loaded* t))
 
 (defmacro defwl (c-name lisp-name ret &rest args)
   `(cffi:defcfun (,c-name ,lisp-name) ,ret ,@args))

@@ -63,9 +63,9 @@
 (defvar *source-dir* nil
   "reload が読むソースのディレクトリ。NIL なら環境変数 CLWWM_SRC、それも無ければ ASDF のソース位置。")
 
-(defparameter *reload-files* '("ffi" "wm" "screenshot" "ime" "input" "layer" "server") ; clwwm.asd と同じ順
+(defparameter *reload-files* '("wm" "screenshot" "ime" "input" "layer" "server") ; clwwm.asd と同じ順
   "reload で読み直すファイル (読み込み順)。コールバックを持つ listener / repl と、
-C から得る定数の grovel は対象外 (変えたときは再起動が要る)。")
+C から得る定数の grovel と ffi は対象外 (変えたときは再起動が要る)。")
 
 (defun source-dir ()
   (let ((dir (or *source-dir*
