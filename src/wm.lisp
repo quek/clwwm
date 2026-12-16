@@ -682,7 +682,7 @@ FN があればウィンドウを引数に呼ぶ。WORKSPACE は互換のため�
 
 (defvar *double-press-seconds* 1.0
   "run-or-focus のキー (Mod+r など) をこの秒数以内にもう一度押すと、そのウィンドウを最初のキーを押したときの
-フレームへ持ってくる (Mod+Alt+r と同じ。2 回押し)。")
+フレームへ持ってくる (2 回押し)。")
 
 (defvar *last-run-or-focus* nil
   "直前の run-or-focus: (app-id 時刻 押す前のフォーカス中のフレーム ウィンドウ)。2 回押しの判定用。")
@@ -883,12 +883,6 @@ WRITE-FN が (runtime-dir)/FILE-NAME に書いた内容を、COMMAND (~a がそ�
         "ブラウザを開く (すでにあればフォーカス)")
   (bind "Mod+e" (lambda () (run-or-focus *editor-app-id* *editor*))
         "エディタを開く (すでにあればフォーカス)")
-  (bind "Mod+Alt+r" (lambda () (run-or-focus *terminal-app-id* *terminal* :pull t))
-        "ターミナルをフォーカス中のフレームへ持ってくる (なければ開く)")
-  (bind "Mod+Alt+w" (lambda () (run-or-focus *browser-app-id* *browser* :pull t))
-        "ブラウザをフォーカス中のフレームへ持ってくる (なければ開く)")
-  (bind "Mod+Alt+e" (lambda () (run-or-focus *editor-app-id* *editor* :pull t))
-        "エディタをフォーカス中のフレームへ持ってくる (なければ開く)")
   (bind "Mod+d" (lambda () (spawn *launcher*)) "ランチャーを開く")
   (bind "Mod+p" #'cycle-output-mode "表示するモニターを切り替える (メインのみ / 両方 / サブのみ)")
   (bind "Mod+Shift+slash" #'show-help "このショートカット一覧を開く / 閉じる")
