@@ -329,20 +329,39 @@
 
 (defvar *cursor-theme* nil
   "カーソルテーマ名 (例: \"Bibata-Modern-Ice\")。NIL なら環境変数 XCURSOR_THEME に従う。
-init.lisp で (setf *cursor-theme* \"...\")。起動時だけ効く。子プロセスにも環境変数で引き継ぐ。")
+init.lisp で (setf *cursor-theme* \"...\")。実行中は (set-cursor-theme ...) で変える。子プロセスにも環境変数で引き継ぐ。")
 (defvar *cursor-size* nil
-  "カーソルのサイズ (px)。NIL なら環境変数 XCURSOR_SIZE、それも無ければ 24。起動時だけ効く。")
+  "カーソルのサイズ (px)。NIL なら環境変数 XCURSOR_SIZE、それも無ければ 24。実行中は (set-cursor-theme ...) で変える。")
+
+(defun make-xcursor-manager ()
+  "*cursor-theme* と *cursor-size* (無ければ環境変数、既定 24) で xcursor manager を作る。
+子プロセスにも同じテーマを渡すため XCURSOR_THEME / XCURSOR_SIZE も更新する。"
+  (let ((size (or *cursor-size*
+                  (ignore-errors (parse-integer (or (sb-ext:posix-getenv "XCURSOR_SIZE") "")))
+                  24))
+        (theme (or *cursor-theme* (sb-ext:posix-getenv "XCURSOR_THEME"))))
+    (setenv "XCURSOR_SIZE" (princ-to-string size))
+    (when theme (setenv "XCURSOR_THEME" theme))
+    (if theme
+        (cffi:with-foreign-string (s theme)
+          (wlr-xcursor-manager-create s size))
+        (wlr-xcursor-manager-create (cffi:null-pointer) size))))
+
+(defun set-cursor-theme (&optional (theme *cursor-theme*) (size *cursor-size*))
+  "実行中にカーソルのテーマとサイズを変える (例: (set-cursor-theme \"Bibata-Modern-Ice\" 32))。
+起動済みのアプリには反映されない (新しく起動するものから)。"
+  (setf *cursor-theme* theme *cursor-size* size)
+  (let ((old *xcursor-manager*))
+    (setf *xcursor-manager* (make-xcursor-manager))
+    (setf *cursor-image* nil)
+    (set-cursor-image "default")
+    (when old (wlr-xcursor-manager-destroy old)))
+  (list theme size))
 
 (defun setup-cursor ()
   (setf *cursor* (wlr-cursor-create))
   (wlr-cursor-attach-output-layout *cursor* *output-layout*)
-  ;; wlroots はテーマ名 NULL のとき XCURSOR_THEME を見る。環境変数にも入れて、起動するアプリにも同じテーマを渡す
-  (when *cursor-theme* (setenv "XCURSOR_THEME" *cursor-theme*))
-  (let ((size (or *cursor-size*
-                  (ignore-errors (parse-integer (or (sb-ext:posix-getenv "XCURSOR_SIZE") "")))
-                  24)))
-    (setenv "XCURSOR_SIZE" (princ-to-string size))
-    (setf *xcursor-manager* (wlr-xcursor-manager-create (cffi:null-pointer) size)))
+  (setf *xcursor-manager* (make-xcursor-manager))
   (add-listener (sig *cursor* +off-cursor-motion+)
                 #'handle-pointer-motion)
   (add-listener (sig *cursor* +off-cursor-motion-absolute+)
