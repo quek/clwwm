@@ -50,3 +50,10 @@
 ;;; --- X11 アプリ: xwayland-satellite を起動して DISPLAY を設定する (clwwm は XWayland を持たない)
 ;; ;; 他の起動フックより先に (一番上に) 書く。DISPLAY は起動後 (バックエンド作成のあと) に設定する。先に設定すると wlroots が X11 バックエンドを選んでしまう
 ;; (push (lambda () (setenv "DISPLAY" ":1") (spawn "xwayland-satellite :1")) *startup-hooks*)
+
+;;; --- ログイン画面 (greetd など) から起動したとき用: ./a は CLWWM_SRC を渡すので、それがないときだけ
+;;; ソースの場所 (Mod+Shift+r の reload が読む) とログファイルを決める。
+;;; ログの詳しさは実行中でも (set-log-level :debug) で変えられる (Mod+: の入力欄から)。
+(unless (sb-ext:posix-getenv "CLWWM_SRC")
+  (setf *source-dir* (merge-pathnames "dev/clwwm/src/" (user-homedir-pathname))
+        *log-file* (merge-pathnames ".local/state/clwwm/clwwm.log" (user-homedir-pathname))))

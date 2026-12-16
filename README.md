@@ -157,6 +157,8 @@ Mod を使うキーバインドはコンポジタが先に処理するので、I
 - レイアウト設定 (`*layout*` `*mfact*` `*nmaster*`) は全モニター共通。モニターごとに持つのは、ワークスペースと layer surface (バーなど) の領域。
 - GPU を使うクライアントは wlroots (GLES2 / dmabuf) 任せ。Vulkan レンダラは未検証。
 - 実機 (DRM) バックエンドは未テスト。開発はネスト実行で行っている。
+- ログ: `(set-log-level :debug)` (`:silent` `:error` `:info` `:debug`) で wlroots のログの詳しさを実行中に変えられる。`(log-to-file "/path")` でログの出力先も切り替えられる。
+  init.lisp の `*log-level*` `*log-file*` で起動時から指定できる。ログイン画面から起動したときの設定例は `examples/init.lisp`。
 - 新しいウィンドウは右 (スタックの末尾) に出る。マスター (左) に出したいときは `init.lisp` に `(setf *new-window-at* :first)`。
 - XWayland 未対応。X11 アプリは `xwayland-satellite` を別に起動して `DISPLAY` を設定すれば動く (`examples/init.lisp` 参照)。
 - Swank は 127.0.0.1 に認証なしで待ち受ける。マルチユーザ環境では `--no-swank` を使うこと。

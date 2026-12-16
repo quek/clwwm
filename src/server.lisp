@@ -254,6 +254,35 @@
 (defun setenv (name value)
   (cffi:foreign-funcall "setenv" :string name :string value :int 1 :int))
 
+(defvar *log-level* nil
+  "wlroots のログの詳しさ: :silent / :error / :info / :debug。NIL なら CLWWM_DEBUG があれば :debug、なければ :info。
+実行中でも (set-log-level :debug) で変えられる (Mod+: の入力欄からでも)。")
+(defvar *log-file* nil
+  "ログ (標準出力と標準エラー) の出力先ファイル。NIL ならそのまま (端末 / ログイン画面ならジャーナル)。
+init.lisp で設定すれば起動時から、実行中なら (log-to-file \"/path\") で切り替えられる。")
+
+(defun set-log-level (level)
+  "wlroots のログの詳しさを今すぐ変える。LEVEL: :silent / :error / :info / :debug。"
+  (let ((n (ecase level (:silent 0) (:error 1) (:info 2) (:debug 3))))
+    (wlr-log-init n (cffi:null-pointer))
+    (setf *log-level* level)))
+
+(defun log-to-file (path)
+  "以後のログ (標準出力と標準エラー) を PATH へ追記する。"
+  (let* ((path (namestring (merge-pathnames path)))
+         (fd (progn (ensure-directories-exist path)
+                    (cffi:foreign-funcall "open" :string path :int #x441 :int #o644 :int))))
+    (when (minusp fd) (error "ログファイルを開けない: ~a" path))
+    (finish-output)
+    (cffi:foreign-funcall "dup2" :int fd :int 1 :int)
+    (cffi:foreign-funcall "dup2" :int fd :int 2 :int)
+    (cffi:foreign-funcall "close" :int fd :int)
+    (setf *log-file* path)))
+
+(defun apply-log-settings ()
+  (when *log-file* (log-to-file *log-file*))
+  (set-log-level (or *log-level* (if (sb-ext:posix-getenv "CLWWM_DEBUG") :debug :info))))
+
 (defvar *direct-scanout* t
   "NIL なら、全画面ウィンドウの直接スキャンアウトを使わない。NVIDIA で全画面が真っ黒になるとき NIL にする
 (init.lisp で (setf *direct-scanout* nil))。起動時だけ効く。")
@@ -270,10 +299,11 @@ Chromium 系 (Vivaldi など) の描画がちらつく。レンダラとバッ�
 
 (defun main ()
   ;; CLWWM_DEBUG=1 で wlroots のデバッグログ (DRM のコミット / page-flip など) も出す
-  (wlr-log-init (if (sb-ext:posix-getenv "CLWWM_DEBUG") 3 2) (cffi:null-pointer))
+  (apply-log-settings)
   (decide-mod)
   (install-default-bindings)
   (load-user-config)
+  (apply-log-settings)                  ; init.lisp の *log-level* / *log-file* を反映
   (setf *xkb-context* (xkb-context-new 0))
   (setf *display* (wl-display-create))
   (let ((loop (wl-display-get-event-loop *display*)))
