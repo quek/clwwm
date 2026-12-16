@@ -81,6 +81,7 @@ NixOS でセッションとして使う例:
 | `Mod+Shift+,` / `Mod+Shift+.` | ウィンドウを前 / 次のモニターへ送る |
 | `Mod+p` | 表示するモニターの切り替え: メインのみ → 両方 → サブのみ (`*main-output*` `*second-output*` `*output-mode*`) |
 | `Mod+:` | Lisp の式を評価する小さな入力欄を開く。結果 (標準出力と値、エラー) をその場に表示。US 配列は `Mod+Shift+;`。評価はコンポジタ本体で行うので、REPL と同じく状態を直接触れる (無限ループには注意) |
+| `Print` / `Ctrl+Print` / `Alt+Print` | スクリーンショット: 範囲を選ぶ (slurp) / 選択中のモニター / フォーカス中のウィンドウ。`*screenshot-path*` に保存し、クリップボードにも入る (grim / slurp / wl-copy。Nix のパッケージは PATH に足す) |
 | `Mod+Shift+/` (= `Mod+?`) | ショートカット一覧を開く / 閉じる (`bind` の第 3 引数が説明文) |
 | `Mod+左ドラッグ` / `Mod+右ドラッグ` | 移動 / リサイズ (フローティングになる) |
 
@@ -117,6 +118,7 @@ Mod を使うキーバインドはコンポジタが先に処理するので、I
 | `src/ffi.lisp` | libwayland / wlroots / xkbcommon の CFFI 宣言 |
 | `src/listener.lisp` | `wl_listener` を Lisp クロージャに結びつける (`container_of` 不要) |
 | `src/wm.lisp` | 状態、タイル配置、フォーカス、ワークスペース、キーバインド |
+| `src/screenshot.lisp` | `Print` のスクリーンショット (grim / slurp / wl-copy を呼ぶ) |
 | `src/eval.lisp` | `Mod+:` の式評価 (入力欄は浮動ターミナル、タイマーで受け取る) |
 | `src/ime.lisp` | text-input-v3 ⇄ input-method-v2 の中継、IME のキーボードグラブ、候補窓 |
 | `src/input.lisp` | seat、キーボード、ポインタ、マウスグラブ、DnD |

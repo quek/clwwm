@@ -49,3 +49,6 @@
 ;; ;; Mod+P で 表示するモニターを切り替える (メインのみ → 両方 → サブのみ)
 ;; ;; 出力名は起動ログの "output NAME added" で分かる。起動時にメインだけ点けるなら :main。
 ;; (setf *main-output* "DP-1" *second-output* "HDMI-A-1" *output-mode* :main)
+
+;; ;; スクリーンショットの保存先 (strftime 書式。NIL ならクリップボードだけ)
+;; (setf *screenshot-path* "~/Pictures/Screenshots/Screenshot from %Y-%m-%d %H-%M-%S.png")

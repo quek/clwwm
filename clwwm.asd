@@ -34,6 +34,7 @@
      (:file "wm")
      (:file "ime")
      (:file "eval")
+     (:file "screenshot")
      (:file "input")
      (:file "layer")
      (:file "server")

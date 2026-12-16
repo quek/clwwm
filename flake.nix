@@ -49,6 +49,7 @@
           install -Dm755 clwwm-core $out/libexec/clwwm/clwwm-core
           makeWrapper $out/libexec/clwwm/clwwm-core $out/bin/clwwm \
             --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath cLibs} \
+            --suffix PATH : ${lib.makeBinPath [ pkgs.grim pkgs.slurp pkgs.wl-clipboard ]} \
             --set-default XCURSOR_PATH ${cursorPath} \
             --set-default XCURSOR_THEME Adwaita
           install -Dm644 data/clwwm.desktop $out/share/wayland-sessions/clwwm.desktop
