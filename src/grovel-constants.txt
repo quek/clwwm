@@ -168,3 +168,5 @@
 +off-toplevel-min-width+|offsetof(struct wlr_xdg_toplevel, current.min_width)
 +off-toplevel-min-height+|offsetof(struct wlr_xdg_toplevel, current.min_height)
 +off-toplevel-request-minimize+|offsetof(struct wlr_xdg_toplevel, events.request_minimize)
++off-activation-request-activate+|offsetof(struct wlr_xdg_activation_v1, events.request_activate)
++off-activate-event-surface+|offsetof(struct wlr_xdg_activation_v1_request_activate_event, surface)

@@ -60,6 +60,7 @@
   :pointer (pc :pointer) (surface :pointer) (seat :pointer))
 (defwl "wlr_pointer_constraint_v1_send_activated" wlr-pointer-constraint-v1-send-activated :void (c :pointer))
 (defwl "wlr_pointer_constraint_v1_send_deactivated" wlr-pointer-constraint-v1-send-deactivated :void (c :pointer))
+(defwl "wlr_xdg_activation_v1_create" wlr-xdg-activation-v1-create :pointer (d :pointer))
 (defwl "wlr_renderer_get_drm_fd" wlr-renderer-get-drm-fd :int (r :pointer))
 (defwl "wlr_linux_drm_syncobj_manager_v1_create" wlr-linux-drm-syncobj-manager-v1-create :pointer
   (d :pointer) (version :uint32) (drm-fd :int))

@@ -10,7 +10,7 @@
          "wlr/types/wlr_seat.h" "wlr/types/wlr_xdg_shell.h"
          "wlr/types/wlr_cursor.h" "wlr/types/wlr_keyboard.h"
          "wlr/types/wlr_pointer.h" "wlr/types/wlr_input_device.h"
-         "wlr/types/wlr_xcursor_manager.h" "wlr/types/wlr_linux_drm_syncobj_v1.h" "wlr/types/wlr_pointer_constraints_v1.h" "wlr/types/wlr_relative_pointer_v1.h" "wlr/types/wlr_xdg_decoration_v1.h"
+         "wlr/types/wlr_xcursor_manager.h" "wlr/types/wlr_linux_drm_syncobj_v1.h" "wlr/types/wlr_pointer_constraints_v1.h" "wlr/types/wlr_xdg_activation_v1.h" "wlr/types/wlr_relative_pointer_v1.h" "wlr/types/wlr_xdg_decoration_v1.h"
          "wlr/types/wlr_cursor_shape_v1.h" "wlr/types/wlr_layer_shell_v1.h" "wlr/types/wlr_virtual_keyboard_v1.h" "wlr/types/wlr_virtual_pointer_v1.h"
          "wlr/types/wlr_text_input_v3.h" "wlr/types/wlr_input_method_v2.h"
          "wlr/util/box.h" "wlr/util/log.h")
@@ -355,3 +355,7 @@
 (constant (+off-toplevel-min-height+ "CLWWM_OFF_TOPLEVEL_MIN_HEIGHT"))
 (define "CLWWM_OFF_TOPLEVEL_REQUEST_MINIMIZE" "offsetof(struct wlr_xdg_toplevel, events.request_minimize)")
 (constant (+off-toplevel-request-minimize+ "CLWWM_OFF_TOPLEVEL_REQUEST_MINIMIZE"))
+(define "CLWWM_OFF_ACTIVATION_REQUEST_ACTIVATE" "offsetof(struct wlr_xdg_activation_v1, events.request_activate)")
+(constant (+off-activation-request-activate+ "CLWWM_OFF_ACTIVATION_REQUEST_ACTIVATE"))
+(define "CLWWM_OFF_ACTIVATE_EVENT_SURFACE" "offsetof(struct wlr_xdg_activation_v1_request_activate_event, surface)")
+(constant (+off-activate-event-surface+ "CLWWM_OFF_ACTIVATE_EVENT_SURFACE"))
