@@ -416,12 +416,30 @@ FN があればウィンドウを引数に呼ぶ。"
       (arrange)
       (focus-window w))))
 
-(defun run-or-focus (app-id command)
+(defun pull-window (w)
+  "W を、フォーカス中のフレーム (タイルの 1 枠) へ持ってきてフォーカスする。
+今そこにいるウィンドウとは入れ替わる (W のいた場所へ行く) ので、枠の数は変わらない。
+フォーカス中のウィンドウがなければ、W を今のモニター・ワークスペースへ移すだけ。"
+  (let ((f (focused-or-nil)))
+    (cond ((eq f w) (focus-window w))
+          ((null f) (when *selmon* (move-to-monitor w *selmon*) (focus-window w)))
+          (t (let ((fmon (win-mon f)) (fws (win-ws f)) (pf (position f *windows*)) (pw (position w *windows*)))
+               (setf (win-mon f) (win-mon w) (win-ws f) (win-ws w)
+                     (win-mon w) fmon (win-ws w) fws)
+               (rotatef (nth pf *windows*) (nth pw *windows*))
+               (setf (win-last-geometry w) nil (win-last-geometry f) nil)
+               (arrange)
+               (focus-window w))))))
+
+(defun run-or-focus (app-id command &key pull)
   "app-id が APP-ID のウィンドウがすでにあれば (直近に使ったものを) 前面に出してフォーカスする。
+PULL なら、フォーカス中のフレーム (タイルの枠) へそのウィンドウを持ってきてフォーカスする。
 なければ COMMAND を起動する。"
   (let ((w (or (find-if (lambda (w) (equal (win-app-id w) app-id)) *mru*)
                (find-window-by-app-id app-id))))
-    (if w (focus-and-show w) (spawn command))))
+    (cond ((null w) (spawn command))
+          (pull (pull-window w))
+          (t (focus-and-show w)))))
 
 (defun view-workspace (n)
   "選択中のモニターのワークスペースを N にする。"
@@ -603,6 +621,12 @@ WRITE-FN が (runtime-dir)/FILE-NAME に書いた内容を、COMMAND (~a がそ�
         "ブラウザを開く (すでにあればフォーカス)")
   (bind "Mod+e" (lambda () (run-or-focus *editor-app-id* *editor*))
         "エディタを開く (すでにあればフォーカス)")
+  (bind "Mod+Alt+r" (lambda () (run-or-focus *terminal-app-id* *terminal* :pull t))
+        "ターミナルをフォーカス中のフレームへ持ってくる (なければ開く)")
+  (bind "Mod+Alt+w" (lambda () (run-or-focus *browser-app-id* *browser* :pull t))
+        "ブラウザをフォーカス中のフレームへ持ってくる (なければ開く)")
+  (bind "Mod+Alt+e" (lambda () (run-or-focus *editor-app-id* *editor* :pull t))
+        "エディタをフォーカス中のフレームへ持ってくる (なければ開く)")
   (bind "Mod+d" (lambda () (spawn *launcher*)) "ランチャーを開く")
   (bind "Mod+p" #'cycle-output-mode "表示するモニターを切り替える (メインのみ / 両方 / サブのみ)")
   (bind "Mod+Shift+slash" #'show-help "このショートカット一覧を開く / 閉じる")

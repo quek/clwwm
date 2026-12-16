@@ -65,6 +65,7 @@ NixOS でセッションとして使う例:
 | キー | 動作 |
 |---|---|
 | `Mod+r` | ターミナル (`*terminal*`、既定 ghostty)。`*terminal-app-id*` のウィンドウがすでにあれば、新しく起動せずそれにフォーカス |
+| `Mod+Alt+r` / `Mod+Alt+w` / `Mod+Alt+e` | 上の 3 つの「持ってくる」版: すでにあるウィンドウを、フォーカス中のフレーム (タイルの枠) へ入れ替えて持ってきてフォーカス (なければ開く) |
 | `Mod+w` / `Mod+e` | ブラウザ (`*browser*` 既定 Vivaldi) / エディタ (`*editor*` 既定 Emacs)。すでにあればフォーカス (`*browser-app-id*` `*editor-app-id*`) |
 | `Mod+d` | ランチャー (`*launcher*`、既定は Noctalia のランチャーパネル) |
 | `Mod+Shift+q` | ウィンドウを閉じる |
