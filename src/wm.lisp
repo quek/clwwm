@@ -680,15 +680,40 @@ FN があればウィンドウを引数に呼ぶ。WORKSPACE は互換のため�
                (arrange)
                (return)))))
 
+(defvar *double-press-seconds* 1.0
+  "run-or-focus のキー (Mod+r など) をこの秒数以内にもう一度押すと、そのウィンドウを最初のキーを押したときの
+フレームへ持ってくる (Mod+Alt+r と同じ。2 回押し)。")
+
+(defvar *last-run-or-focus* nil
+  "直前の run-or-focus: (app-id 時刻 押す前のフォーカス中のフレーム ウィンドウ)。2 回押しの判定用。")
+
+(defun now-seconds ()
+  (/ (get-internal-real-time) (float internal-time-units-per-second 1.0)))
+
+(defun double-press-p (app-id w)
+  "直前に同じキーで W にフォーカスしていて、まだ W にフォーカスがあり、間隔が短いとき T。"
+  (destructuring-bind (&optional last-id time origin last-win) *last-run-or-focus*
+    (declare (ignore origin))
+    (and last-id (equal last-id app-id) (eq last-win w) (eq w *focused*)
+         (< (- (now-seconds) time) *double-press-seconds*))))
+
 (defun run-or-focus (app-id command &key pull)
   "app-id が APP-ID のウィンドウがすでにあれば (直近に使ったものを) 前面に出してフォーカスする。
-PULL なら、フォーカス中のフレーム (タイルの枠) へそのウィンドウを持ってきてフォーカスする。
+すぐにもう一度押すと (*double-press-seconds*)、押す前にいたフレームへそのウィンドウを持ってくる。
+PULL なら、最初から、フォーカス中のフレームへそのウィンドウを持ってくる。
 なければ COMMAND を起動する。"
   (let ((w (or (find-if (lambda (w) (equal (win-app-id w) app-id)) *mru*)
                (find-window-by-app-id app-id))))
     (cond ((null w) (spawn command))
           (pull (pull-window w))
-          (t (focus-and-show w)))))
+          ((double-press-p app-id w)
+           (let ((origin (third *last-run-or-focus*)))
+             (setf *last-run-or-focus* nil)
+             (when (and origin (fr-leaf-p origin) (frame-mon origin))
+               (focus-leaf origin))
+             (pull-window w)))
+          (t (setf *last-run-or-focus* (list app-id (now-seconds) (focus-frame) w))
+             (focus-and-show w)))))
 
 (defun adjacent-monitor (dir)
   "選択中のモニターから DIR (1 / -1) 個隣のモニター。1 つしかなければ NIL。"
