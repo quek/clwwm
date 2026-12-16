@@ -1,4 +1,4 @@
-;;;; ウィンドウ管理の中核: 状態、タイル配置、フォーカス、ワークスペース、キーバインド
+;;;; ウィンドウ管理の中核: 状態、フレーム、配置、フォーカス、キーバインド
 ;;;;
 ;;;; 状態はすべて特殊変数。REPL (Swank) から直接観察・変更できる。
 (in-package #:clwwm)
@@ -13,14 +13,11 @@
 (defvar *launcher* "noctalia msg panel-toggle launcher")
 (defvar *gap* 8)
 (defvar *border* 2)
-(defvar *mfact* 0.55)
-(defvar *nmaster* 1)
-(defvar *layout* :tile "現在のレイアウト: :tile / :monocle / :float")
+(defvar *layout* :tile "現在の表示: :tile (フレーム分割) / :monocle (フォーカス中のフレームのウィンドウだけを画面いっぱいに)")
 (defvar *focus-follows-mouse* t)
 (defvar *background-color* '(0.12 0.14 0.20 1.0))
 (defvar *border-color-focused* '(0.36 0.56 0.96 1.0))
 (defvar *border-color-unfocused* '(0.25 0.27 0.33 1.0))
-(defvar *workspace-count* 9)
 
 ;;; ---------------------------------------------------------------- サーバ状態
 (defvar *display* nil)
@@ -43,11 +40,12 @@
 (defstruct (win (:conc-name win-))
   toplevel base surface container tree borders
   (x 0) (y 0) (w 0) (h 0)
+  ;; ws は未使用 (ワークスペースは廃止)。reload では構造体のスロットを減らせないので残している
   (ws 1) mon floating fullscreen mapped
   sent-w sent-h
   last-geometry saved-geo)
 
-(defvar *windows* '() "map 済みウィンドウ (先頭がマスター)。全ワークスペースを含む。")
+(defvar *windows* '() "map 済みウィンドウ (全モニター)。")
 (defstruct grab
   "移動/リサイズ中のポインタ grab。mode は :move / :resize、dx/dy はカーソルとウィンドウ原点の差、geo は開始時の (x y w h)、start は開始時のカーソル位置 (x . y)。"
   mode win (dx 0) (dy 0) geo start)
@@ -69,7 +67,7 @@
           (cffi:mem-aref b :int 2) (cffi:mem-aref b :int 3)))
 
 (defstruct (mon (:conc-name mon-))
-  "モニター (出力ごとに 1 つ)。ワークスペースはモニターごとに独立。
+  "モニター (出力ごとに 1 つ)。フレームの木はモニターごとに持つ (*frame-roots*)。WS は未使用で、reload のために残している。
 OUTPUT は抜かれている間 NIL。構造体は名前で残るので、再接続 / VT 復帰で状態が戻る。
 USABLE は layer-shell の exclusive zone を引いた (x y w h) (NIL なら出力全体)。
 ACTIVE は画面に使っている (レイアウトに入っている) とき T。接続されていても Mod+P で切ると NIL。"
@@ -78,7 +76,7 @@ ACTIVE は画面に使っている (レイアウトに入っている) とき T�
 (defvar *monitor-table* (make-hash-table :test 'equal) "出力名 -> mon (抜けても残る)")
 (defvar *monitors* '() "使っているモニター (接続順。先頭がプライマリ)")
 (defvar *all-monitors* '() "接続されている全モニター (使っていないものも含む、接続順)")
-(defvar *selmon* nil "選択中のモニター: 新しいウィンドウが開き、ワークスペース操作が効く")
+(defvar *selmon* nil "選択中のモニター: 新しいウィンドウが開き、フレーム操作が効く")
 (defstruct (lsurf (:conc-name ls-))
   "layer-shell の surface。surface = wlr_layer_surface_v1*, scene = その scene 要素。"
   surface scene layer)
@@ -123,8 +121,6 @@ ACTIVE は画面に使っている (レイアウトに入っている) とき T�
   (or (find (win-mon w) *monitors* :key #'mon-name :test #'equal)
       (first *monitors*)))
 
-(defun current-ws () (if *selmon* (mon-ws *selmon*) 1))
-
 (defun win-title (w)
   (let ((p (cffi:mem-ref (win-toplevel w) :pointer +off-toplevel-title+)))
     (unless (cffi:null-pointer-p p) (cffi:foreign-string-to-lisp p))))
@@ -135,13 +131,87 @@ ACTIVE は画面に使っている (レイアウトに入っている) とき T�
 
 (defmethod print-object ((w win) s)
   (print-unreadable-object (w s :type t)
-    (format s "~a ~a/ws~a ~dx~d+~d+~d~:[~; float~]~:[~; full~]"
-            (or (win-app-id w) (win-title w) "?") (win-mon w) (win-ws w)
+    (format s "~a ~a ~dx~d+~d+~d~:[~; float~]~:[~; full~]"
+            (or (win-app-id w) (win-title w) "?") (win-mon w)
             (win-w w) (win-h w) (win-x w) (win-y w) (win-floating w) (win-fullscreen w))))
+
+
+;;; ---------------------------------------------------------------- フレーム (stumpwm 風)
+;;; モニターごとにフレームの二分木を持つ。葉がフレームで、ウィンドウを重ねて持つ (先頭が表示される)。
+;;; 内部ノードは :stack (a が上、b が下) か :side (a が左、b が右)。RATIO は a が占める割合。
+;;; フレームに入るのはタイルのウィンドウだけ。浮動ウィンドウは入らない。
+(defstruct (tile-frame (:conc-name fr-))
+  parent (kind :leaf) (ratio 0.5) a b wins borders rect)
+
+(defmethod print-object ((f tile-frame) s)
+  ;; 親子が互いを指すので、既定の印字だと REPL で無限に再帰する
+  (print-unreadable-object (f s :type t)
+    (format s "~a~@[ ~a~]~@[ wins=~a~]" (fr-kind f) (fr-rect f) (length (fr-wins f)))))
+
+(defvar *frame-roots* (make-hash-table :test 'equal) "モニター名 -> フレーム木の根")
+(defvar *focus-frames* (make-hash-table :test 'equal) "モニター名 -> フォーカス中のフレーム (葉)")
+(defvar *win-frames* (make-hash-table :test 'eq) "ウィンドウ -> それが入っているフレーム")
+
+(defun fr-leaf-p (f) (eq (fr-kind f) :leaf))
+
+(defun fr-root (f)
+  (loop while (fr-parent f) do (setf f (fr-parent f)))
+  f)
+
+(defun fr-leaves (f)
+  "F 以下の葉を、上/左から順に。"
+  (if (fr-leaf-p f)
+      (list f)
+      (append (fr-leaves (fr-a f)) (fr-leaves (fr-b f)))))
+
+(defun mon-root (m)
+  (or (gethash (mon-name m) *frame-roots*)
+      (setf (gethash (mon-name m) *frame-roots*) (make-tile-frame))))
+
+(defun frame-mon (f)
+  "フレーム F があるモニター。"
+  (let ((root (fr-root f)))
+    (find-if (lambda (m) (eq (mon-root m) root)) *monitors*)))
+
+(defun focus-frame (&optional (m *selmon*))
+  "モニター M のフォーカス中のフレーム (葉)。"
+  (when m
+    (let ((f (gethash (mon-name m) *focus-frames*)))
+      (if (and f (fr-leaf-p f) (eq (fr-root f) (mon-root m)))
+          f
+          (setf (gethash (mon-name m) *focus-frames*) (first (fr-leaves (mon-root m))))))))
+
+(defun win-frame (w) (gethash w *win-frames*))
+
+(defun frame-remove (w)
+  (let ((f (win-frame w)))
+    (when f
+      (setf (fr-wins f) (remove w (fr-wins f)))
+      (remhash w *win-frames*))))
+
+(defun frame-add (w f &key (front t))
+  "W をフレーム F に入れる。FRONT なら表示される先頭に、そうでなければ裏に。"
+  (frame-remove w)
+  (setf (fr-wins f) (if front (cons w (fr-wins f)) (append (fr-wins f) (list w)))
+        (gethash w *win-frames*) f))
+
+(defun ensure-framed (w)
+  "タイルのウィンドウは必ずどれかのフレームに入れ、浮動 / 未表示のものは外す。"
+  (let ((m (win-monitor w)) (f (win-frame w)))
+    (cond ((or (null m) (win-floating w) (not (win-mapped w)))
+           (when f (frame-remove w)))
+          ((and f (fr-leaf-p f) (eq (fr-root f) (mon-root m))))
+          (t (frame-add w (focus-frame m) :front (eq w *focused*))))))
 
 (defun visible-p (w)
   (and (win-mapped w)
-       (let ((m (win-monitor w))) (and m (= (win-ws w) (mon-ws m))))))
+       (let ((m (win-monitor w)) (f (win-frame w)))
+         (and m
+              (or (null f) (win-floating w)
+                  (and (eq w (first (fr-wins f)))
+                       (or (not (eq *layout* :monocle))
+                           (eq f (focus-frame m)))))))))
+
 (defun visible-windows (&optional (m *selmon*))
   "モニター M に見えているウィンドウ。"
   (remove-if-not (lambda (w) (and (visible-p w) (eq (win-monitor w) m))) *windows*))
@@ -153,11 +223,25 @@ ACTIVE は画面に使っている (レイアウトに入っている) とき T�
           do (setf (cffi:mem-aref c :float i) (float v 1.0f0)))
     (funcall fn c)))
 
+(defun set-border-color (rects focused)
+  "枠の矩形 RECTS をフォーカス中 / そうでない色にする。"
+  (color-array (if focused *border-color-focused* *border-color-unfocused*)
+               (lambda (c) (dolist (r rects) (wlr-scene-rect-set-color r c)))))
+
 (defun update-borders (w)
-  (let ((color (if (eq w *focused*) *border-color-focused* *border-color-unfocused*)))
-    (color-array color
-                 (lambda (c)
-                   (dolist (r (win-borders w)) (wlr-scene-rect-set-color r c))))))
+  (set-border-color (win-borders w) (eq w *focused*)))
+
+(defun place-border-rects (rects x y w h bw)
+  "枠の 4 本の矩形 (上 下 左 右) を、外形 (x y w h)・太さ BW の枠として並べる。"
+  (destructuring-bind (top bottom left right) rects
+    (wlr-scene-rect-set-size top w bw)
+    (wlr-scene-node-set-position top x y)
+    (wlr-scene-rect-set-size bottom w bw)
+    (wlr-scene-node-set-position bottom x (+ y h (- bw)))
+    (wlr-scene-rect-set-size left bw (max 0 (- h (* 2 bw))))
+    (wlr-scene-node-set-position left x (+ y bw))
+    (wlr-scene-rect-set-size right bw (max 0 (- h (* 2 bw))))
+    (wlr-scene-node-set-position right (+ x w (- bw)) (+ y bw))))
 
 (defun set-geometry (w x y width height)
   "W の外形 (枠を含む) を設定する。"
@@ -171,67 +255,82 @@ ACTIVE は画面に使っている (レイアウトに入っている) とき T�
     (setf (win-x w) x (win-y w) y (win-w w) width (win-h w) height)
     (wlr-scene-node-set-position (win-container w) x y)
     (wlr-scene-node-set-position (win-tree w) bw bw)
-    (destructuring-bind (top bottom left right) (win-borders w)
-      (wlr-scene-rect-set-size top width bw)
-      (wlr-scene-rect-set-size bottom width bw)
-      (wlr-scene-rect-set-size left bw (max 0 (- height (* 2 bw))))
-      (wlr-scene-rect-set-size right bw (max 0 (- height (* 2 bw))))
-      (wlr-scene-node-set-position bottom 0 (- height bw))
-      (wlr-scene-node-set-position left 0 bw)
-      (wlr-scene-node-set-position right (- width bw) bw)
-      (dolist (r (list top bottom left right))
-        (wlr-scene-node-set-enabled r (plusp bw))))
+    (place-border-rects (win-borders w) 0 0 width height bw)
+    (dolist (r (win-borders w))
+      (wlr-scene-node-set-enabled r (plusp bw)))
     (unless (and (eql (win-sent-w w) cw) (eql (win-sent-h w) ch))
       (setf (win-sent-w w) cw (win-sent-h w) ch)
       (wlr-xdg-toplevel-set-size (win-toplevel w) cw ch))))
 
 ;;; ---------------------------------------------------------------- レイアウト
-(defun tile-rects (n x y w h)
-  "マスター/スタック配置。N 個分の (x y w h) のリストを返す。"
-  (let* ((nm (min *nmaster* n))
-         (ns (- n nm))
-         (mw (if (zerop ns) w (floor (* w *mfact*))))
-         (rects '()))
-    (dotimes (i nm)
-      (let ((ch (floor h nm)))
-        (push (list x (+ y (* i ch)) mw (if (= i (1- nm)) (- h (* i ch)) ch)) rects)))
-    (dotimes (i ns)
-      (let ((ch (floor h ns)))
-        (push (list (+ x mw) (+ y (* i ch)) (- w mw) (if (= i (1- ns)) (- h (* i ch)) ch)) rects)))
-    (nreverse rects)))
+(defun layout-frames (f x y w h)
+  "F 以下の全ノードに矩形 (x y w h) を割り当てる。"
+  (setf (fr-rect f) (list x y w h))
+  (case (fr-kind f)
+    (:stack (let ((h1 (round (* h (fr-ratio f)))))
+              (layout-frames (fr-a f) x y w h1)
+              (layout-frames (fr-b f) x (+ y h1) w (- h h1))))
+    (:side (let ((w1 (round (* w (fr-ratio f)))))
+             (layout-frames (fr-a f) x y w1 h)
+             (layout-frames (fr-b f) (+ x w1) y (- w w1) h)))))
 
 (defun inset (rect d)
   (destructuring-bind (x y w h) rect
     (list (+ x d) (+ y d) (max 1 (- w (* 2 d))) (max 1 (- h (* 2 d))))))
 
+(defun update-frame-border (leaf rect show focused)
+  "空のフレームの枠線 (ウィンドウがあるフレームはウィンドウ自身の枠を使う)。"
+  (cond
+    ((not show)
+     (dolist (r (fr-borders leaf)) (wlr-scene-node-set-enabled r nil)))
+    (t
+     (unless (fr-borders leaf)
+       (setf (fr-borders leaf) (make-borders (aref *layer-trees* +tree-bottom+))))
+     (apply #'place-border-rects (fr-borders leaf) (append rect (list *border*)))
+     (set-border-color (fr-borders leaf) focused)
+     (dolist (r (fr-borders leaf)) (wlr-scene-node-set-enabled r t)))))
+
+(defun destroy-frame-borders (f)
+  (dolist (r (fr-borders f)) (wlr-scene-node-destroy r))
+  (setf (fr-borders f) nil))
+
+(defun update-frame-colors ()
+  "フォーカスが移ったとき、空のフレームの枠の色だけを付け直す。"
+  (dolist (m *monitors*)
+    (let ((ff (focus-frame m)))
+      (dolist (leaf (fr-leaves (mon-root m)))
+        (when (fr-borders leaf)
+          (set-border-color (fr-borders leaf) (and (eq m *selmon*) (eq leaf ff))))))))
+
 (defun arrange-monitor (m)
-  "モニター M に見えているウィンドウを配置し直す。"
+  "モニター M のフレームとウィンドウを配置し直す。"
   (multiple-value-bind (ax ay aw ah) (usable-area m)
     (when (and (plusp aw) (plusp ah))
-      (let* ((vis (visible-windows m))
-             (tiled (remove-if (lambda (w) (or (win-floating w) (win-fullscreen w))) vis))
+      (let* ((area (list ax ay aw ah))
+             (vis (visible-windows m))
              (half (floor *gap* 2))
-             (area (inset (list ax ay aw ah) half)))
+             (monocle (eq *layout* :monocle))
+             (root (mon-root m))
+             (ff (focus-frame m)))
+        (apply #'layout-frames root (inset area half))
         (multiple-value-bind (fx fy fw fh) (mon-box m)
           (dolist (w vis)
             (when (win-fullscreen w) (set-geometry w fx fy fw fh))))
-        (case *layout*
-          (:monocle
-           (dolist (w tiled)
-             (apply #'set-geometry w (inset (list ax ay aw ah) *gap*))))
-          (:float nil)
-          (t
-           (when tiled
-             (loop for w in tiled
-                   for r in (tile-rects (length tiled) (first area) (second area)
-                                        (third area) (fourth area))
-                   do (apply #'set-geometry w (inset r half))))))
+        (dolist (leaf (fr-leaves root))
+          (let* ((rect (if monocle (inset area *gap*) (inset (fr-rect leaf) half)))
+                 (front (first (fr-wins leaf)))
+                 (shown (or (not monocle) (eq leaf ff))))
+            (when (and front shown (visible-p front) (not (win-fullscreen front)))
+              (apply #'set-geometry front rect))
+            (update-frame-border leaf rect (and shown (null front))
+                                 (and (eq m *selmon*) (eq leaf ff)))))
         (dolist (w vis)
           (when (and (win-floating w) (not (win-fullscreen w)))
             (set-geometry w (win-x w) (win-y w) (win-w w) (win-h w))))))))
 
 (defun arrange ()
-  "全モニターのウィンドウを配置し直す。"
+  "全モニターのフレームとウィンドウを配置し直す。"
+  (dolist (w *windows*) (ensure-framed w))
   (dolist (w *windows*)
     (wlr-scene-node-set-enabled (win-container w) (visible-p w)))
   (mapc #'arrange-monitor *monitors*)
@@ -240,8 +339,16 @@ ACTIVE は画面に使っている (レイアウトに入っている) とき T�
 ;;; ---------------------------------------------------------------- フォーカス
 (defun focus-window (w &key (raise t))
   "W にキーボードフォーカスを与える (NIL ならフォーカス解除)。RAISE が NIL なら前面に出さない
-(マウスの下に移っただけのフォーカスで、重なったウィンドウが入れ替わらないように)。"
-  (let ((old *focused*))
+(マウスの下に移っただけのフォーカスで、重なったウィンドウが入れ替わらないように)。
+W がフレームの裏にいれば、そのフレームの前面に出す。"
+  (let* ((old *focused*) (f (and w (win-frame w))) (m (and f (frame-mon f))))
+    (when (and m (not (win-floating w)))
+      (let ((before (focus-frame m)))
+        (setf (gethash (mon-name m) *focus-frames*) f)
+        (when (or (not (eq w (first (fr-wins f))))
+                  (and (eq *layout* :monocle) (not (eq f before))))
+          (frame-add w f)
+          (arrange))))
     (unless (eq old w)
       (setf *focused* w)
       (when old
@@ -253,6 +360,7 @@ ACTIVE は画面に使っている (レイアウトに入っている) とき T�
       (when raise (wlr-scene-node-raise-to-top (win-container w)))
       (wlr-xdg-toplevel-set-activated (win-toplevel w) t)
       (update-borders w))
+    (update-frame-colors)
     (sync-keyboard-focus)))
 
 (defun keyboard-enter (surface)
@@ -279,28 +387,93 @@ ACTIVE は画面に使っている (レイアウトに入っている) とき T�
     (ime-focus-changed surface)))
 
 (defun refocus ()
-  "選択中のモニターのウィンドウのうち直近のものにフォーカスを移す。"
-  (let ((vis (visible-windows)))
-    (focus-window (or (find-if (lambda (w) (member w vis)) *mru*) (first vis)))))
+  "選択中のモニターのフォーカス中のフレームの、前面のウィンドウにフォーカスを移す。
+フレームが空なら、フォーカスを外して空のフレームに留まる。"
+  (let ((ff (focus-frame)))
+    (focus-window (and ff (first (fr-wins ff))))))
+
+(defun point-in-rect-p (px py x y w h)
+  (and (<= x px) (< px (+ x w)) (<= y py) (< py (+ y h))))
+
+(defun warp-cursor-into (x y w h)
+  "カーソルが矩形 (x y w h) の外にあれば、矩形の中央へ移し、その下の surface へポインタを送り直す。
+フォーカスは動かさない (キー操作で決めたフォーカスを、まだ古い大きさで描いているウィンドウの上に
+カーソルが載ったせいで奪い返されないように。マウスの下へのフォーカス移動は、実際のマウスの動きだけが起こす)。"
+  (multiple-value-bind (cx cy) (cursor-pos)
+    (unless (point-in-rect-p cx cy x y w h)
+      (wlr-cursor-warp *cursor* (cffi:null-pointer)
+                       (float (+ x (floor w 2)) 1d0)
+                       (float (+ y (floor h 2)) 1d0))
+      (update-drag-icon)
+      (multiple-value-bind (nx ny) (cursor-pos)
+        (update-pointer-focus nx ny 0)))))
+
+(defun win-contains-p (w x y)
+  "カーソル (X, Y) が、コンポジタが W に割り当てた矩形の中にあるとき T。
+(クライアントが描いているバッファの大きさではなく、配置の結果で判定する)"
+  (point-in-rect-p x y (win-x w) (win-y w) (win-w w) (win-h w)))
+
+(defun win-hit-p (w surface x y)
+  "カーソル (X, Y) の下の SURFACE を、W へのポインタ操作として扱ってよいとき T。
+W 本体の surface は、コンポジタが割り当てた矩形の中にあるときだけ (古い大きさのバッファを描いている最中のはみ出しを除く)。
+ポップアップやサブサーフェスは、矩形の外にはみ出していても W のもの。"
+  (or (not (cffi:pointer-eq surface (win-surface w)))
+      (win-contains-p w x y)))
+
+(defun focus-under-pointer (w surface cx cy &key click)
+  "カーソル (CX, CY) の下にフォーカスを移す: ウィンドウ W (SURFACE を描いている) の上ならそのウィンドウ、
+空のフレームの上ならそのフレーム。CLICK ならクリックなので、フォーカス済みでも前面に出す。"
+  (cond ((and w (visible-p w) (win-hit-p w surface cx cy))
+         (when (or click (not (eq w *focused*)))
+           (focus-window w :raise click)))
+        (t (focus-empty-frame-at cx cy))))
 
 (defun focus-window-warp (w)
-  "キーボード操作で W にフォーカスする。カーソルが W の外にあれば W の中央へ移す
-(マウスの下にフォーカスが移る設定で、すぐ元のウィンドウへ戻らないように)。"
+
+  "キーボード操作で W にフォーカスする。カーソルが W の外にあれば W の中央へ移す。"
   (focus-window w)
-  (multiple-value-bind (cx cy) (cursor-pos)
-    (unless (and (<= (win-x w) cx (+ (win-x w) (win-w w) -1))
-                 (<= (win-y w) cy (+ (win-y w) (win-h w) -1)))
-      (wlr-cursor-warp *cursor* (cffi:null-pointer)
-                       (float (+ (win-x w) (floor (win-w w) 2)) 1d0)
-                       (float (+ (win-y w) (floor (win-h w) 2)) 1d0))
-      (process-cursor-motion 0))))
+  (warp-cursor-into (win-x w) (win-y w) (win-w w) (win-h w)))
+
+(defun focus-leaf (f &key warp)
+  "フレーム F (葉) にフォーカスを移す。前面のウィンドウがあればそれにフォーカスし、空ならフォーカスを外す。"
+  (let ((m (frame-mon f)))
+    (when m
+      (setf *selmon* m
+            (gethash (mon-name m) *focus-frames*) f)
+      (arrange)
+      (let ((w (first (fr-wins f))))
+        (if w (focus-window w :raise nil) (focus-window nil)))
+      (when (and warp (fr-rect f))
+        (apply #'warp-cursor-into (fr-rect f))))))
+
+(defun focus-next-frame (&optional (dir 1))
+  "次 (DIR=-1 なら前) のフレームへフォーカスする。"
+  (let* ((m *selmon*) (leaves (and m (fr-leaves (mon-root m)))) (n (length leaves)))
+    (when (> n 1)
+      (let ((i (or (position (focus-frame m) leaves) 0)))
+        (focus-leaf (nth (mod (+ i dir) n) leaves) :warp t)))))
+
+(defun focus-empty-frame-at (cx cy)
+  "(CX, CY) が空のフレームの上なら、そのフレームにフォーカスする (マウスでフレームを選ぶ)。"
+  (let ((m (monitor-at cx cy)))
+    (when (and m (not (eq *layout* :monocle)))
+      (flet ((inside (l) (and (fr-rect l) (apply #'point-in-rect-p cx cy (fr-rect l)))))
+        (let ((ff (focus-frame m)))
+          ;; 動くたびに呼ばれるので、すでにフォーカス中の空のフレームの上なら木を調べない
+          (unless (and (eq m *selmon*) ff (null (fr-wins ff)) (inside ff))
+            (let ((leaf (find-if (lambda (l) (and (null (fr-wins l)) (inside l)))
+                                 (fr-leaves (mon-root m)))))
+              (when leaf (focus-leaf leaf)))))))))
 
 (defun focus-cycle (dir)
-  (let* ((vis (visible-windows)) (n (length vis)))
-    (when (> n 1)
-      (let* ((i (or (position *focused* vis) 0))
-             (j (mod (+ i dir) n)))
-        (focus-window-warp (nth j vis))))))
+  "フォーカス中のフレームの中で、裏のウィンドウを前面に出す (DIR=1 次 / -1 前)。"
+  (let* ((f (focus-frame)) (ws (and f (fr-wins f))))
+    (when (rest ws)
+      (setf (fr-wins f) (if (plusp dir)
+                            (append (rest ws) (list (first ws)))
+                            (cons (car (last ws)) (butlast ws))))
+      (arrange)
+      (focus-window-warp (first (fr-wins f))))))
 
 (defun focus-next () (focus-cycle 1))
 (defun focus-prev () (focus-cycle -1))
@@ -311,12 +484,12 @@ ACTIVE は画面に使っている (レイアウトに入っている) とき T�
 
 (defun add-rule (&key app-id title floating workspace fullscreen fn)
   "app-id / title (部分一致の文字列) に合うウィンドウへ設定を適用する。
-FN があればウィンドウを引数に呼ぶ。"
+FN があればウィンドウを引数に呼ぶ。WORKSPACE は互換のために受け取るだけで、使わない (ワークスペースは廃止した)。"
+  (declare (ignore workspace))
   (flet ((match (pattern value) (or (null pattern) (and value (search pattern value)))))
     (push (lambda (w)
             (when (and (match app-id (win-app-id w)) (match title (win-title w)))
               (when floating (setf (win-floating w) t))
-              (when workspace (setf (win-ws w) workspace))
               (when fullscreen (setf (win-fullscreen w) t))
               (when fn (funcall fn w))))
           *map-hooks*)))
@@ -348,26 +521,24 @@ FN があればウィンドウを引数に呼ぶ。"
       (let ((cw (- (win-w w) (* 2 *border*))) (ch (- (win-h w) (* 2 *border*))))
         (when (or (and (plusp minw) (plusp minh) (= minw maxw) (= minh maxh)) ; 固定サイズ
                   (> minw cw) (> minh ch))
-          (setf (win-floating w) t (win-w w) 0 (win-last-geometry w) nil)
+          (set-floating w t)
+          (setf (win-w w) 0 (win-last-geometry w) nil)
           (place-floating w)
           (arrange))))))
-
-(defvar *new-window-at* :last
-  ":last = 新しいウィンドウはスタック (右) の末尾に出る / :first = マスター (左) に出る (dwm 風)")
 
 (defun manage-window (w)
   (log-line "map ~a (~a)" (win-app-id w) (win-title w))
   (setf (win-mapped w) t
-        (win-mon w) (and *selmon* (mon-name *selmon*))
-        (win-ws w) (current-ws))
+        (win-mon w) (and *selmon* (mon-name *selmon*)))
   (dolist (hook (reverse *map-hooks*))
     (handler-case (funcall hook w)
       (error (e) (format *error-output* "~&clwwm: map hook error: ~a~%" e))))
   (when (member (win-app-id w) *floating-app-ids* :test #'equal) (setf (win-floating w) t))
   (when (and (win-floating w) (zerop (win-w w))) (place-floating w))
-  (if (eq *new-window-at* :first)
-      (push w *windows*)
-      (setf *windows* (append *windows* (list w))))
+  (setf *windows* (append *windows* (list w)))
+  ;; 新しいウィンドウは、フォーカス中のフレームの前面に出る
+  (when (and *selmon* (not (win-floating w)))
+    (frame-add w (focus-frame *selmon*)))
   (arrange)
   (float-if-unfit w)
   (when (visible-p w) (focus-window w)))
@@ -377,12 +548,13 @@ FN があればウィンドウを引数に呼ぶ。"
     (log-line "unmap ~a (~a)" (win-app-id w) (win-title w))
     (setf (win-mapped w) nil)
     (when (and *grab* (eq w (grab-win *grab*))) (end-grab))
+    (frame-remove w)
     (setf *windows* (remove w *windows*)
           *mru* (remove w *mru*))
+    (arrange)
     (when (eq w *focused*)
       (setf *focused* nil)
-      (refocus))
-    (arrange)))
+      (refocus))))
 
 ;;; ---------------------------------------------------------------- アクション
 (defun focused-or-nil () (and *focused* (visible-p *focused*) *focused*))
@@ -391,10 +563,17 @@ FN があればウィンドウを引数に呼ぶ。"
   (let ((w (focused-or-nil)))
     (when w (wlr-xdg-toplevel-send-close (win-toplevel w)))))
 
+(defun set-floating (w on)
+  "W を浮動 / タイルにする。タイルになるときは、そのモニターのフォーカス中のフレームに入る。
+(配置し直しは呼び出し側。ウィンドウの map 前は使わない)"
+  (setf (win-floating w) (and on t))
+  (ensure-framed w))
+
 (defun toggle-floating (&optional (w (focused-or-nil)))
   (when w
-    (setf (win-floating w) (not (win-floating w)))
+    (set-floating w (not (win-floating w)))
     (arrange)))
+
 
 (defun set-fullscreen (w on)
   (let ((on (and on t)))
@@ -416,61 +595,90 @@ FN があればウィンドウを引数に呼ぶ。"
   (let ((w (focused-or-nil)))
     (when w (set-fullscreen w (not (win-fullscreen w))))))
 
-(defun zoom ()
-  "フォーカス中のウィンドウをマスターにする。"
-  (let ((w (focused-or-nil)))
-    (when w
-      (setf *windows* (cons w (remove w *windows*)))
-      (arrange))))
-
-(defun swap-cycle (dir)
-  (let* ((w (focused-or-nil)) (vis (visible-windows)) (n (length vis)))
-    (when (and w (> n 1))
-      (let* ((i (position w vis)) (other (nth (mod (+ i dir) n) vis))
-             (pw (position w *windows*)) (po (position other *windows*)))
-        (rotatef (nth pw *windows*) (nth po *windows*))
-        (arrange)))))
-
-(defun adjust-mfact (d)
-  (setf *mfact* (max 0.1 (min 0.9 (+ *mfact* d))))
-  (arrange))
-
-(defun adjust-nmaster (d)
-  (setf *nmaster* (max 1 (+ *nmaster* d)))
-  (arrange))
-
 (defun toggle-monocle ()
   "モノクル (1 つずつ全面) とタイルを切り替える。"
   (setf *layout* (if (eq *layout* :monocle) :tile :monocle))
   (arrange))
 
-(defun cycle-layout ()
-  (setf *layout* (ecase *layout* (:tile :monocle) (:monocle :float) (:float :tile)))
-  (arrange))
-
 (defun focus-and-show (w)
-  "W のあるモニターとワークスペースへ移って、W にフォーカスする。"
-  (let ((m (win-monitor w)))
-    (when m
-      (setf *selmon* m
-            (mon-ws m) (win-ws w))
-      (arrange)
-      (focus-window-warp w))))
+  "W があるモニターへ移り、W がフレームの裏にいれば前面に出して、フォーカスする。"
+  (when (win-monitor w)
+    (focus-window-warp w)))
 
 (defun pull-window (w)
-  "W を、フォーカス中のフレーム (タイルの 1 枠) へ持ってきてフォーカスする。
-今そこにいるウィンドウとは入れ替わる (W のいた場所へ行く) ので、枠の数は変わらない。
-フォーカス中のウィンドウがなければ、W を今のモニター・ワークスペースへ移すだけ。"
-  (let ((f (focused-or-nil)))
-    (cond ((eq f w) (focus-window-warp w))
-          ((null f) (when *selmon* (move-to-monitor w *selmon*) (focus-window w)))
-          (t (let ((fmon (win-mon f)) (fws (win-ws f)) (pf (position f *windows*)) (pw (position w *windows*)))
-               (setf (win-mon f) (win-mon w) (win-ws f) (win-ws w)
-                     (win-mon w) fmon (win-ws w) fws)
-               (rotatef (nth pf *windows*) (nth pw *windows*))
-               (setf (win-last-geometry w) nil (win-last-geometry f) nil)
+  "W を、フォーカス中のフレームの前面へ持ってきてフォーカスする。
+元のフレームには、その裏にいたウィンドウが出る (なければ空になる)。浮動ウィンドウはフォーカスするだけ。"
+  (let ((m *selmon*))
+    (cond ((null m) nil)
+          ((win-floating w) (focus-and-show w))
+          (t (setf (win-mon w) (mon-name m)
+                   (win-last-geometry w) nil)
+             (frame-add w (focus-frame m))
+             (arrange)
+             (focus-window-warp w)))))
+
+;;; フレームの操作
+(defun frame-absorb (to from)
+  "FROM のウィンドウを全部、TO の裏に回す。"
+  (dolist (w (copy-list (fr-wins from)))
+    (frame-add w to :front nil)))
+
+(defun split-frame (kind)
+  "フォーカス中のフレームを分割する。KIND が :stack なら上下、:side なら左右。
+今のウィンドウは元 (上/左) のフレームに残り、新しい空のフレーム (下/右) にフォーカスが移る。"
+  (let ((f (focus-frame)))
+    (when f
+      (let ((a (make-tile-frame :parent f))
+            (b (make-tile-frame :parent f)))
+        (frame-absorb a f)
+        (destroy-frame-borders f)
+        (setf (fr-kind f) kind (fr-ratio f) 0.5 (fr-a f) a (fr-b f) b)
+        (focus-leaf b :warp t)))))
+
+(defun delete-frame ()
+  "フォーカス中のフレームを消す。中のウィンドウは、隣のフレームの裏に回る。最後の 1 つは消せない。"
+  (let* ((f (focus-frame)) (p (and f (fr-parent f))))
+    (when p
+      (let* ((s (if (eq (fr-a p) f) (fr-b p) (fr-a p)))
+             (target (first (fr-leaves s)))
+             (g (fr-parent p)))
+        (frame-absorb target f)
+        (destroy-frame-borders f)
+        ;; 兄弟 S が親 P の場所に入る。F は木から外れる (parent を切れば、
+        ;; *focus-frames* に残っていても focus-frame が無効と判定する)
+        (setf (fr-parent s) g
+              (fr-parent f) nil)
+        (if g
+            (if (eq (fr-a g) p) (setf (fr-a g) s) (setf (fr-b g) s))
+            (maphash (lambda (k v) (when (eq v p) (setf (gethash k *frame-roots*) s)))
+                     *frame-roots*))
+        (focus-leaf target :warp t)))))
+
+(defun only-frame ()
+  "フォーカス中のフレームだけを残す。ほかのフレームのウィンドウは、このフレームの裏に回る。"
+  (let* ((f (focus-frame)) (m (and f (frame-mon f))))
+    (when (and m (fr-parent f))
+      (dolist (leaf (fr-leaves (mon-root m)))
+        (unless (eq leaf f)
+          (frame-absorb f leaf)
+          (destroy-frame-borders leaf)))
+      ;; F が新しい根になる。古い木の葉は別の根につながるので、*focus-frames* に残っても無効になる
+      (setf (fr-parent f) nil
+            (gethash (mon-name m) *frame-roots*) f)
+      (focus-leaf f :warp t))))
+
+(defun resize-frame
+ (kind delta)
+  "フォーカス中のフレームを広げる (DELTA が負なら狭める)。KIND は :side (幅) か :stack (高さ)。"
+  (let ((f (focus-frame)))
+    (loop for node = f then p
+          for p = (and node (fr-parent node))
+          while p
+          do (when (eq (fr-kind p) kind)
+               (setf (fr-ratio p)
+                     (max 0.1 (min 0.9 (+ (fr-ratio p) (if (eq node (fr-a p)) delta (- delta))))))
                (arrange)
-               (focus-window-warp w))))))
+               (return)))))
 
 (defun run-or-focus (app-id command &key pull)
   "app-id が APP-ID のウィンドウがすでにあれば (直近に使ったものを) 前面に出してフォーカスする。
@@ -481,13 +689,6 @@ PULL なら、フォーカス中のフレーム (タイルの枠) へそのウ�
     (cond ((null w) (spawn command))
           (pull (pull-window w))
           (t (focus-and-show w)))))
-
-(defun view-workspace (n)
-  "選択中のモニターのワークスペースを N にする。"
-  (when (and *selmon* (<= 1 n *workspace-count*))
-    (setf (mon-ws *selmon*) n)
-    (arrange)
-    (refocus)))
 
 (defun adjacent-monitor (dir)
   "選択中のモニターから DIR (1 / -1) 個隣のモニター。1 つしかなければ NIL。"
@@ -506,10 +707,10 @@ PULL なら、フォーカス中のフレーム (タイルの枠) へそのウ�
       (refocus))))
 
 (defun move-to-monitor (w m)
-  "W をモニター M の現在のワークスペースへ移す。"
+  "W をモニター M のフォーカス中のフレームへ移す。"
   (setf (win-mon w) (mon-name m)
-        (win-ws w) (mon-ws m)
         (win-last-geometry w) nil)
+  (unless (win-floating w) (frame-add w (focus-frame m)))
   (when (win-floating w)
     ;; 浮動ウィンドウは新しいモニターの中央へ
     (multiple-value-bind (ax ay aw ah) (usable-area m)
@@ -530,15 +731,9 @@ PULL なら、フォーカス中のフレーム (タイルの枠) へそのウ�
   "W の中心があるモニターを W の持ち主にする (ドラッグ移動のあと用)。"
   (let ((m (monitor-at (+ (win-x w) (floor (win-w w) 2)) (+ (win-y w) (floor (win-h w) 2)))))
     (when (and m (not (eq m (win-monitor w))))
-      (setf (win-mon w) (mon-name m) (win-ws w) (mon-ws m))
+      (setf (win-mon w) (mon-name m))
       (setf *selmon* m)
       (arrange))))
-
-(defun send-to-workspace (n &optional (w (focused-or-nil)))
-  (when (and w (<= 1 n *workspace-count*))
-    (setf (win-ws w) n)
-    (arrange)
-    (refocus)))
 
 (defun quit ()
   (when *display* (wl-display-terminate *display*)))
@@ -680,32 +875,28 @@ WRITE-FN が (runtime-dir)/FILE-NAME に書いた内容を、COMMAND (~a がそ�
   (bind "Mod+k" #'close-focused "フォーカス中のウィンドウを閉じる")
   (bind "Mod+Shift+e" #'graceful-quit "全ウィンドウを閉じて clwwm を終了する (残っていれば終了しない)")
   (bind "Mod+Ctrl+Shift+e" #'quit "clwwm を強制終了する (ウィンドウを閉じずに)")
-  (bind "Mod+j" #'focus-next "次のウィンドウへフォーカス")
-  (bind "Mod+Shift+Tab" #'focus-prev "前のウィンドウへフォーカス")
-  (bind "Mod+Tab" #'focus-next "次のウィンドウへフォーカス")
-  (bind "Mod+Shift+j" (lambda () (swap-cycle 1)) "次のウィンドウと入れ替える")
-  (bind "Mod+Shift+k" (lambda () (swap-cycle -1)) "前のウィンドウと入れ替える")
-  (bind "Mod+Shift+Return" #'zoom "マスター (左の大きい領域) にする")
-  (bind "Mod+Shift+h" (lambda () (adjust-mfact -0.05)) "マスター領域を狭くする")
-  (bind "Mod+Shift+l" (lambda () (adjust-mfact 0.05)) "マスター領域を広くする")
+  (bind "Mod+j" #'focus-next-frame "次のフレームへフォーカス")
+  (bind "Mod+Tab" #'focus-next "フレーム内の次のウィンドウを前面に出す")
+  (bind "Mod+Shift+Tab" #'focus-prev "フレーム内の前のウィンドウを前面に出す")
+  (bind "Mod+1" #'only-frame "今のフレームだけにする (ほかのフレームのウィンドウは裏に回る)")
+  (bind "Mod+2" (lambda () (split-frame :stack)) "フレームを上下に分割する")
+  (bind "Mod+3" (lambda () (split-frame :side)) "フレームを左右に分割する")
+  (bind "Mod+4" #'delete-frame "フレームを消す (中のウィンドウは隣のフレームの裏に回る)")
+  (bind "Mod+Shift+h" (lambda () (resize-frame :side -0.05)) "フレームを狭くする")
+  (bind "Mod+Shift+l" (lambda () (resize-frame :side 0.05)) "フレームを広くする")
+  (bind "Mod+Shift+j" (lambda () (resize-frame :stack 0.05)) "フレームを高くする")
+  (bind "Mod+Shift+k" (lambda () (resize-frame :stack -0.05)) "フレームを低くする")
   (bind "Mod+l" #'show-window-picker "ウィンドウの一覧を出して、フォーカスするものを選ぶ")
-  (bind "Mod+Shift+i" (lambda () (adjust-nmaster 1)) "マスターのウィンドウ数を増やす")
-  (bind "Mod+Shift+o" (lambda () (adjust-nmaster -1)) "マスターのウィンドウ数を減らす")
-  (bind "Mod+space" #'cycle-layout "レイアウトを切り替える (タイル / モノクル / 浮動)")
-  (bind "Mod+o" #'toggle-monocle "最大化表示 (モノクル) とタイル (分割) 表示を切り替える")
+  (bind "Mod+Alt+l" (lambda () (show-window-picker :pull t))
+        "ウィンドウの一覧から選んで、フォーカス中のフレームへ持ってくる")
+  (bind "Mod+o" #'toggle-monocle "フレームの分割はそのままで、今のフレームのウィンドウだけを画面いっぱいにする / 戻す")
   (bind "Mod+Shift+r" #'reload "ソースと設定を再読み込みする")
   (bind "Mod+f" #'toggle-fullscreen "全画面にする / 戻す")
   (bind "Mod+Shift+space" #'toggle-floating "浮動 / タイルを切り替える")
   (bind "Mod+comma" (lambda () (focus-monitor -1)) "前のモニターへ移る")
   (bind "Mod+period" (lambda () (focus-monitor 1)) "次のモニターへ移る")
   (bind "Mod+Shift+comma" (lambda () (send-to-monitor -1)) "ウィンドウを前のモニターへ送る")
-  (bind "Mod+Shift+period" (lambda () (send-to-monitor 1)) "ウィンドウを次のモニターへ送る")
-  (loop for n from 1 to 9
-        do (let ((n n))
-             (bind (format nil "Mod+~d" n) (lambda () (view-workspace n))
-                   (and (= n 1) "ワークスペース 1-9 を表示する"))
-             (bind (format nil "Mod+Shift+~d" n) (lambda () (send-to-workspace n))
-                   (and (= n 1) "ウィンドウをワークスペース 1-9 へ送る")))))
+  (bind "Mod+Shift+period" (lambda () (send-to-monitor 1)) "ウィンドウを次のモニターへ送る"))
 
 ;;; ---------------------------------------------------------------- REPL 用の便利関数
 (defun windows ()

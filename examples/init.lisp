@@ -7,7 +7,6 @@
       *launcher* "noctalia msg panel-toggle launcher" ; fuzzel なら "fuzzel"
       *gap* 10
       *border* 3
-      *mfact* 0.55
       *focus-follows-mouse* t)
 
 ;;; --- 色 (RGBA, 0.0-1.0)
@@ -30,7 +29,6 @@
 
 ;;; --- ウィンドウルール (app-id / タイトルの部分一致)
 (add-rule :app-id "pavucontrol" :floating t)
-(add-rule :app-id "firefox" :workspace 2)
 (add-rule :title "Picture-in-Picture" :floating t)
 ;; 任意の処理: (add-rule :app-id "foo" :fn (lambda (w) ...))
 

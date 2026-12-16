@@ -6,7 +6,7 @@ Common Lisp (SBCL) で書いた Wayland コンポジタ / ウィンドウマネ�
 
 ## できること
 
-- タイル配置 (マスター/スタック、モノクル、フローティング)、ワークスペース 9 枚、フルスクリーン
+- stumpwm 風のフレーム分割 (モノクル、フローティングも)、フルスクリーン
 - Mod+マウスドラッグでの移動・リサイズ、フォーカス追従、クリックでフォーカス
 - キーバインド / ウィンドウルール / 起動フックを Lisp で設定 (`~/.config/clwwm/init.lisp`)
 - Swank REPL (既定 `127.0.0.1:4005`)。評価はコンポジタのメインスレッド上で行われる
@@ -72,18 +72,19 @@ NixOS でセッションとして使う例:
 | `Mod+k` | ウィンドウを閉じる |
 | `Mod+Shift+e` | 全ウィンドウに閉じる要求を送り、全部閉じたら終了する。保存の確認などで残っているウィンドウがあれば終了しない (30 秒待つ。`*quit-timeout*`) |
 | `Mod+Ctrl+Shift+e` | 強制終了 (ウィンドウを閉じずに終わる) |
-| `Mod+j` / `Mod+Tab` / `Mod+Shift+Tab` | フォーカス移動 (次 / 次 / 前) |
-| `Mod+Shift+j` / `Mod+Shift+k` | ウィンドウの入れ替え |
-| `Mod+Shift+Return` | マスターにする (zoom) |
-| `Mod+l` | ウィンドウの一覧を出して選ぶ (番号か、app-id・タイトルの一部を入力して Enter)。全ワークスペース・全モニターが対象 |
-| `Mod+Shift+h` / `Mod+Shift+l` | マスター幅 −/+ |
-| `Mod+Shift+i` / `Mod+Shift+o` | マスター数 +/− |
-| `Mod+space` | レイアウト切替 (tile → monocle → float) |
-| `Mod+o` | 最大化表示 (モノクル) とタイル表示の切り替え |
+| `Mod+1` | 今のフレームだけにする (ほかのフレームのウィンドウは、このフレームの裏に回る) |
+| `Mod+2` / `Mod+3` | フレームを上下 / 左右に分割する (新しい空のフレームにフォーカスが移る) |
+| `Mod+4` | フレームを消す (中のウィンドウは隣のフレームの裏に回る。最後の 1 つは消せない) |
+| `Mod+j` | 次のフレームへフォーカス (空のフレームにも移る) |
+| `Mod+Tab` / `Mod+Shift+Tab` | フレームの中で、裏のウィンドウを前面に出す (次 / 前) |
+| `Mod+Shift+h` / `Mod+Shift+l` | フレームを狭く / 広く |
+| `Mod+Shift+j` / `Mod+Shift+k` | フレームを高く / 低く |
+| `Mod+l` | ウィンドウの一覧を出して選ぶ (番号か、app-id・タイトルの一部を入力して Enter)。全モニターが対象。選んだウィンドウのフレームを前面に出す |
+| `Mod+Alt+l` | 上と同じ一覧から選んで、フォーカス中のフレームへ持ってくる |
+| `Mod+o` | 分割はそのままで、今のフレームのウィンドウだけを画面いっぱいにする (モノクル) / 戻す |
 | `Mod+Shift+r` | ソースと設定の再読み込み |
 | `Mod+f` | フルスクリーン |
 | `Mod+Shift+space` | フローティング切替 |
-| `Mod+1..9` / `Mod+Shift+1..9` | 選択中モニターのワークスペース表示 / ウィンドウを送る (ワークスペースはモニターごとに独立) |
 | `Mod+,` / `Mod+.` | 前 / 次のモニターへ移る (カーソルも移る) |
 | `Mod+Shift+,` / `Mod+Shift+.` | ウィンドウを前 / 次のモニターへ送る |
 | `Mod+p` | 表示するモニターの切り替え: メインのみ → 両方 → サブのみ (`*main-output*` `*second-output*` `*output-mode*`) |
@@ -97,10 +98,10 @@ NixOS でセッションとして使う例:
 `~/.config/clwwm/init.lisp` (または `-c FILE` / `CLWWM_CONFIG`)。`examples/init.lisp` を参照。
 パッケージ `clwwm` の中で評価されるので、主な関数と変数はそのまま使える:
 
-- 変数: `*terminal*` `*launcher*` `*gap*` `*border*` `*mfact*` `*nmaster*` `*layout*`
+- 変数: `*terminal*` `*launcher*` `*gap*` `*border*` `*layout*`
   `*focus-follows-mouse*` `*background-color*` `*border-color-focused*` `*xkb-layout*` ...
-- 関数: `bind` `unbind` `spawn` `add-rule` `arrange` `focus-window` `view-workspace`
-  `send-to-workspace` `toggle-floating` `quit` `windows`(一覧表示)
+- 関数: `bind` `unbind` `spawn` `add-rule` `arrange` `focus-window` `split-frame`
+  `delete-frame` `only-frame` `resize-frame` `toggle-floating` `quit` `windows`(一覧表示)
 - フック: `*startup-hooks*` (起動後) `*map-hooks*` (ウィンドウ表示時)
 
 ## 日本語入力
@@ -124,7 +125,7 @@ Mod を使うキーバインドはコンポジタが先に処理するので、I
 | `src/grovel-constants.txt` → `src/grovel.lisp` | C 構造体のオフセット/enum。`scripts/regen-grovel.sh` で再生成 |
 | `src/ffi.lisp` | libwayland / wlroots / xkbcommon の CFFI 宣言 |
 | `src/listener.lisp` | `wl_listener` を Lisp クロージャに結びつける (`container_of` 不要) |
-| `src/wm.lisp` | 状態、タイル配置、フォーカス、ワークスペース、キーバインド |
+| `src/wm.lisp` | 状態、フレーム (分割の木)、配置、フォーカス、キーバインド |
 | `src/screenshot.lisp` | `Print` のスクリーンショット (grim / slurp / wl-copy を呼ぶ) |
 | `src/eval.lisp` | `Mod+:` の式評価 (入力欄は浮動ターミナル、タイマーで受け取る) |
 | `src/picker.lisp` | `Mod+l` のウィンドウ選択 (eval.lisp と同じ仕組み) |
@@ -154,13 +155,13 @@ Mod を使うキーバインドはコンポジタが先に処理するので、I
 
 ## 既知の制限
 
-- レイアウト設定 (`*layout*` `*mfact*` `*nmaster*`) は全モニター共通。モニターごとに持つのは、ワークスペースと layer surface (バーなど) の領域。
+- `*layout*` (タイル / モノクル) は全モニター共通。モニターごとに持つのは、フレームの木と layer surface (バーなど) の領域。
 - GPU を使うクライアントは wlroots (GLES2 / dmabuf) 任せ。Vulkan レンダラは未検証。
 - 実機 (DRM) バックエンドは未テスト。開発はネスト実行で行っている。
 - ログ: `(set-log-level :debug)` (`:silent` `:error` `:info` `:debug`) で wlroots のログの詳しさを実行中に変えられる。`(log-to-file "/path")` でログの出力先も切り替えられる。
   init.lisp の `*log-level*` `*log-file*` で起動時から指定できる。ログイン画面から起動したときの設定例は `examples/init.lisp`。
 - カーソル: `init.lisp` に `(setf *cursor-theme* "Bibata-Modern-Ice" *cursor-size* 24)`。省略時は `XCURSOR_THEME` `XCURSOR_SIZE`、サイズが無ければ 24。実行中は `(set-cursor-theme "Bibata-Modern-Ice" 32)` で変えられる (起動済みのアプリには反映されず、新しく起動するものから)。テーマは `XCURSOR_PATH` などから探すので、インストールしておく。
-- 新しいウィンドウは右 (スタックの末尾) に出る。マスター (左) に出したいときは `init.lisp` に `(setf *new-window-at* :first)`。
+- フレーム: モニターごとに、画面を分割したフレームの木を持つ (stumpwm と同じ)。ウィンドウはフォーカス中のフレームの前面に出て、同じフレームのウィンドウは裏に重なる。分割したばかりのフレームは空で、枠線だけが出る。浮動ウィンドウとダイアログはフレームの外。ワークスペースは廃止した (`add-rule` の `:workspace` は無視される)。
 - XWayland 未対応。X11 アプリは `xwayland-satellite` を別に起動して `DISPLAY` を設定すれば動く (`examples/init.lisp` 参照)。
 - Swank は 127.0.0.1 に認証なしで待ち受ける。マルチユーザ環境では `--no-swank` を使うこと。
 - virtual-keyboard / screencopy / data-control / input-method は任意のクライアントに公開している (ロックダウンなし)。

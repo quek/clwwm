@@ -179,7 +179,7 @@
 (defun begin-grab (w mode)
   (when (and w (win-mapped w) (visible-p w) (not (win-fullscreen w)))
     (multiple-value-bind (cx cy) (cursor-pos)
-      (unless (win-floating w) (setf (win-floating w) t))
+      (unless (win-floating w) (set-floating w t))
       (setf *grab* (make-grab :mode mode :win w
                               :dx (- cx (win-x w)) :dy (- cy (win-y w))
                               :start (cons cx cy)
@@ -265,7 +265,23 @@
        (wlr-cursor-move *cursor* (cffi:mem-ref e :pointer +off-motion-event-pointer+) dx dy)
        (process-cursor-motion time)))))
 
+(defun update-pointer-focus (cx cy time)
+  "カーソル (CX, CY) の下の surface へ、ポインタの enter / motion を送る (キーボードフォーカスは動かさない)。
+(values w surface) を返す。"
+  (multiple-value-bind (w surface sx sy) (desktop-at cx cy)
+    (cond
+      ((null surface)
+       (deactivate-constraint)
+       (set-cursor-image "default")
+       (wlr-seat-pointer-notify-clear-focus *seat*))
+      (t
+       (update-constraint w surface)
+       (wlr-seat-pointer-notify-enter *seat* surface sx sy)
+       (wlr-seat-pointer-notify-motion *seat* time sx sy)))
+    (values w surface)))
+
 (defun process-cursor-motion (time)
+
   (update-drag-icon)
   (multiple-value-bind (cx cy) (cursor-pos)
     (case (and *grab* (grab-mode *grab*))
@@ -287,18 +303,8 @@
          (when (and m (not (eq m *selmon*)))
            (setf *selmon* m)
            (when *focus-follows-mouse* (refocus))))
-       (multiple-value-bind (w surface sx sy) (desktop-at cx cy)
-         (cond
-           ((null surface)
-            (deactivate-constraint)
-            (set-cursor-image "default")
-            (wlr-seat-pointer-notify-clear-focus *seat*))
-           (t
-            (update-constraint w surface)
-            (wlr-seat-pointer-notify-enter *seat* surface sx sy)
-            (wlr-seat-pointer-notify-motion *seat* time sx sy)))
-         (when (and w *focus-follows-mouse* (not (eq w *focused*)) (visible-p w))
-           (focus-window w :raise nil)))))))
+       (multiple-value-bind (w surface) (update-pointer-focus cx cy time)
+         (when *focus-follows-mouse* (focus-under-pointer w surface cx cy)))))))
 
 (defun handle-cursor-button (event)
   (let ((time (cffi:mem-ref event :uint32 +off-button-event-time+))
@@ -310,12 +316,13 @@
            (end-grab)
            (wlr-seat-pointer-notify-button *seat* time button state)))
       (t
-       (let ((w (window-at-cursor)))
+       (multiple-value-bind (cx cy) (cursor-pos)
+        (multiple-value-bind (w surface) (desktop-at cx cy)
          (if (and w (mod-held-p) (or (= button +btn-left+) (= button +btn-right+)))
              (begin-grab w (if (= button +btn-left+) :move :resize))
              (progn
                (wlr-seat-pointer-notify-button *seat* time button state)
-               (when (and w (visible-p w)) (focus-window w)))))))))
+               (focus-under-pointer w surface cx cy :click t)))))))))
 
 (defun handle-cursor-axis (event)
   (wlr-seat-pointer-notify-axis

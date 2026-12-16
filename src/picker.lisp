@@ -25,14 +25,16 @@ rm -f \"$D/res\"
 ")
 
 (defun picker-candidates ()
-  "一覧に出すウィンドウ: 直近に使った順。全ワークスペース・全モニター。"
+  "一覧に出すウィンドウ: 直近に使った順。全モニター。"
   (append (remove-if-not (lambda (w) (member w *windows*)) *mru*)
           (remove-if (lambda (w) (member w *mru*)) *windows*)))
 
 (defun picker-line (i w)
-  (format nil "~2d  ~a  ~a  [~a ws~d~:[~; 浮動~]]"
+  (format nil "~2d  ~a  ~a  [~a~:[~; 浮動~]]"
           (1+ i) (or (win-app-id w) "?") (or (win-title w) "")
-          (or (win-mon w) "?") (win-ws w) (win-floating w)))
+          (or (win-mon w) "?") (win-floating w)))
+
+(defvar *picker-pull* nil "T なら、選んだウィンドウをフォーカス中のフレームへ持ってくる")
 
 (defun pick-window (query)
   "QUERY が番号ならその番号の、文字なら app-id かタイトルに含む最初のウィンドウへフォーカスする。"
@@ -44,13 +46,16 @@ rm -f \"$D/res\"
                                 (or (search query (or (win-app-id w) "") :test #'char-equal)
                                     (search query (or (win-title w) "") :test #'char-equal))))
                          *picker-windows*))))
-    (cond ((and w (member w *windows*)) (focus-and-show w) (format nil "~a" (win-app-id w)))
+    (cond ((and w (member w *windows*))
+           (if *picker-pull* (pull-window w) (focus-and-show w))
+           (format nil "~a" (win-app-id w)))
           (t "見つかりません"))))
 
-(defun show-window-picker ()
+(defun show-window-picker (&key pull)
   "ウィンドウの一覧 (浮動ターミナル) を開く。すでに開いていれば閉じる。"
   (unless (find-window-by-app-id *picker-app-id*)
-    (setf *picker-windows* (picker-candidates))
+    (setf *picker-windows* (picker-candidates)
+          *picker-pull* pull)
     (ensure-directories-exist (eval-dir))
     (with-open-file (out (concatenate 'string (eval-dir) "windows")
                          :direction :output :if-exists :supersede :external-format :utf-8)
