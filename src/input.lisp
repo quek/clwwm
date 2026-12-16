@@ -298,7 +298,7 @@
             (wlr-seat-pointer-notify-enter *seat* surface sx sy)
             (wlr-seat-pointer-notify-motion *seat* time sx sy)))
          (when (and w *focus-follows-mouse* (not (eq w *focused*)) (visible-p w))
-           (focus-window w)))))))
+           (focus-window w :raise nil)))))))
 
 (defun handle-cursor-button (event)
   (let ((time (cffi:mem-ref event :uint32 +off-button-event-time+))

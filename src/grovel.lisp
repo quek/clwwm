@@ -353,3 +353,5 @@
 (constant (+off-toplevel-min-width+ "CLWWM_OFF_TOPLEVEL_MIN_WIDTH"))
 (define "CLWWM_OFF_TOPLEVEL_MIN_HEIGHT" "offsetof(struct wlr_xdg_toplevel, current.min_height)")
 (constant (+off-toplevel-min-height+ "CLWWM_OFF_TOPLEVEL_MIN_HEIGHT"))
+(define "CLWWM_OFF_TOPLEVEL_REQUEST_MINIMIZE" "offsetof(struct wlr_xdg_toplevel, events.request_minimize)")
+(constant (+off-toplevel-request-minimize+ "CLWWM_OFF_TOPLEVEL_REQUEST_MINIMIZE"))

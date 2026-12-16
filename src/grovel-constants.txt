@@ -167,3 +167,4 @@
 +off-toplevel-max-height+|offsetof(struct wlr_xdg_toplevel, current.max_height)
 +off-toplevel-min-width+|offsetof(struct wlr_xdg_toplevel, current.min_width)
 +off-toplevel-min-height+|offsetof(struct wlr_xdg_toplevel, current.min_height)
++off-toplevel-request-minimize+|offsetof(struct wlr_xdg_toplevel, events.request_minimize)

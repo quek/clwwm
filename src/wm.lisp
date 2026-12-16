@@ -238,8 +238,9 @@ ACTIVE は画面に使っている (レイアウトに入っている) とき T�
   (update-layer-visibility))
 
 ;;; ---------------------------------------------------------------- フォーカス
-(defun focus-window (w)
-  "W にキーボードフォーカスを与える (NIL ならフォーカス解除)。"
+(defun focus-window (w &key (raise t))
+  "W にキーボードフォーカスを与える (NIL ならフォーカス解除)。RAISE が NIL なら前面に出さない
+(マウスの下に移っただけのフォーカスで、重なったウィンドウが入れ替わらないように)。"
   (let ((old *focused*))
     (unless (eq old w)
       (setf *focused* w)
@@ -249,7 +250,7 @@ ACTIVE は画面に使っている (レイアウトに入っている) とき T�
     (when w
       (setf *selmon* (or (win-monitor w) *selmon*)
             *mru* (cons w (remove w *mru*)))
-      (wlr-scene-node-raise-to-top (win-container w))
+      (when raise (wlr-scene-node-raise-to-top (win-container w)))
       (wlr-xdg-toplevel-set-activated (win-toplevel w) t)
       (update-borders w))
     (sync-keyboard-focus)))
@@ -282,12 +283,24 @@ ACTIVE は画面に使っている (レイアウトに入っている) とき T�
   (let ((vis (visible-windows)))
     (focus-window (or (find-if (lambda (w) (member w vis)) *mru*) (first vis)))))
 
+(defun focus-window-warp (w)
+  "キーボード操作で W にフォーカスする。カーソルが W の外にあれば W の中央へ移す
+(マウスの下にフォーカスが移る設定で、すぐ元のウィンドウへ戻らないように)。"
+  (focus-window w)
+  (multiple-value-bind (cx cy) (cursor-pos)
+    (unless (and (<= (win-x w) cx (+ (win-x w) (win-w w) -1))
+                 (<= (win-y w) cy (+ (win-y w) (win-h w) -1)))
+      (wlr-cursor-warp *cursor* (cffi:null-pointer)
+                       (float (+ (win-x w) (floor (win-w w) 2)) 1d0)
+                       (float (+ (win-y w) (floor (win-h w) 2)) 1d0))
+      (process-cursor-motion 0))))
+
 (defun focus-cycle (dir)
   (let* ((vis (visible-windows)) (n (length vis)))
     (when (> n 1)
       (let* ((i (or (position *focused* vis) 0))
              (j (mod (+ i dir) n)))
-        (focus-window (nth j vis))))))
+        (focus-window-warp (nth j vis))))))
 
 (defun focus-next () (focus-cycle 1))
 (defun focus-prev () (focus-cycle -1))
@@ -340,6 +353,7 @@ FN があればウィンドウを引数に呼ぶ。"
           (arrange))))))
 
 (defun manage-window (w)
+  (log-line "map ~a (~a)" (win-app-id w) (win-title w))
   (setf (win-mapped w) t
         (win-mon w) (and *selmon* (mon-name *selmon*))
         (win-ws w) (current-ws))
@@ -355,6 +369,7 @@ FN があればウィンドウを引数に呼ぶ。"
 
 (defun unmanage-window (w)
   (when (win-mapped w)
+    (log-line "unmap ~a (~a)" (win-app-id w) (win-title w))
     (setf (win-mapped w) nil)
     (when (and *grab* (eq w (grab-win *grab*))) (end-grab))
     (setf *windows* (remove w *windows*)
@@ -435,14 +450,14 @@ FN があればウィンドウを引数に呼ぶ。"
       (setf *selmon* m
             (mon-ws m) (win-ws w))
       (arrange)
-      (focus-window w))))
+      (focus-window-warp w))))
 
 (defun pull-window (w)
   "W を、フォーカス中のフレーム (タイルの 1 枠) へ持ってきてフォーカスする。
 今そこにいるウィンドウとは入れ替わる (W のいた場所へ行く) ので、枠の数は変わらない。
 フォーカス中のウィンドウがなければ、W を今のモニター・ワークスペースへ移すだけ。"
   (let ((f (focused-or-nil)))
-    (cond ((eq f w) (focus-window w))
+    (cond ((eq f w) (focus-window-warp w))
           ((null f) (when *selmon* (move-to-monitor w *selmon*) (focus-window w)))
           (t (let ((fmon (win-mon f)) (fws (win-ws f)) (pf (position f *windows*)) (pw (position w *windows*)))
                (setf (win-mon f) (win-mon w) (win-ws f) (win-ws w)
@@ -450,7 +465,7 @@ FN があればウィンドウを引数に呼ぶ。"
                (rotatef (nth pf *windows*) (nth pw *windows*))
                (setf (win-last-geometry w) nil (win-last-geometry f) nil)
                (arrange)
-               (focus-window w))))))
+               (focus-window-warp w))))))
 
 (defun run-or-focus (app-id command &key pull)
   "app-id が APP-ID のウィンドウがすでにあれば (直近に使ったものを) 前面に出してフォーカスする。

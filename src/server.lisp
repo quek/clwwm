@@ -195,6 +195,8 @@
                      (if (win-mapped w)
                          (set-fullscreen w (cffi:mem-ref toplevel :bool +off-toplevel-requested-fullscreen+))
                          (wlr-xdg-surface-schedule-configure base)))))
+        (cons (sig toplevel +off-toplevel-request-minimize+)
+              (fn0 (log-line "minimize requested by ~a" (win-app-id w))))
         (cons (sig toplevel +off-toplevel-request-maximize+)
               (fn0 (when (initialized-p) (wlr-xdg-surface-schedule-configure base))))
         (cons (sig toplevel +off-toplevel-request-move+)
