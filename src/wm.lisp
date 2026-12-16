@@ -641,11 +641,27 @@ FN があればウィンドウを引数に呼ぶ。WORKSPACE は互換のため�
   (dolist (w (copy-list (fr-wins from)))
     (frame-add w to :front nil)))
 
-(defun split-frame (kind)
+(defun leave-full-view ()
+  "モノクルと、選択中のモニターの全画面を解除する。何か解除したら T。
+フレームの分割 / 削除のキーは、解除したときはそれだけで終わる (画面いっぱいの表示の裏で、
+見えないまま分割されないように。もう一度押せば操作する)。"
+  (let ((released nil))
+    (when (eq *layout* :monocle)
+      (setf *layout* :tile released t))
+    (dolist (w (copy-list *windows*))
+      (when (and (win-fullscreen w) (eq (win-monitor w) *selmon*))
+        (set-fullscreen w nil)
+        (setf released t)))
+    (when released (arrange))
+    released))
+
+(defun split-frame
+ (kind)
+
   "フォーカス中のフレームを分割する。KIND が :stack なら上下、:side なら左右。
 今のウィンドウは元 (上/左) のフレームに残り、新しい空のフレーム (下/右) にフォーカスが移る。"
   (let ((f (focus-frame)))
-    (when f
+    (when (and f (not (leave-full-view)))
       (let ((a (make-tile-frame :parent f))
             (b (make-tile-frame :parent f)))
         (frame-absorb a f)
@@ -656,7 +672,7 @@ FN があればウィンドウを引数に呼ぶ。WORKSPACE は互換のため�
 (defun delete-frame ()
   "フォーカス中のフレームを消す。中のウィンドウは、隣のフレームの裏に回る。最後の 1 つは消せない。"
   (let* ((f (focus-frame)) (p (and f (fr-parent f))))
-    (when p
+    (when (and p (not (leave-full-view)))
       (let* ((s (if (eq (fr-a p) f) (fr-b p) (fr-a p)))
              (target (first (fr-leaves s)))
              (g (fr-parent p)))
@@ -675,7 +691,7 @@ FN があればウィンドウを引数に呼ぶ。WORKSPACE は互換のため�
 (defun only-frame ()
   "フォーカス中のフレームだけを残す。ほかのフレームのウィンドウは、このフレームの裏に回る。"
   (let* ((f (focus-frame)) (m (and f (frame-mon f))))
-    (when (and m (fr-parent f))
+    (when (and m (fr-parent f) (not (leave-full-view)))
       (dolist (leaf (fr-leaves (mon-root m)))
         (unless (eq leaf f)
           (frame-absorb f leaf)
