@@ -15,7 +15,7 @@ cat <<'HDR'
          "wlr/types/wlr_seat.h" "wlr/types/wlr_xdg_shell.h"
          "wlr/types/wlr_cursor.h" "wlr/types/wlr_keyboard.h"
          "wlr/types/wlr_pointer.h" "wlr/types/wlr_input_device.h"
-         "wlr/types/wlr_xcursor_manager.h" "wlr/types/wlr_linux_drm_syncobj_v1.h" "wlr/types/wlr_xdg_decoration_v1.h"
+         "wlr/types/wlr_xcursor_manager.h" "wlr/types/wlr_linux_drm_syncobj_v1.h" "wlr/types/wlr_pointer_constraints_v1.h" "wlr/types/wlr_relative_pointer_v1.h" "wlr/types/wlr_xdg_decoration_v1.h"
          "wlr/types/wlr_cursor_shape_v1.h" "wlr/types/wlr_layer_shell_v1.h" "wlr/types/wlr_virtual_keyboard_v1.h" "wlr/types/wlr_virtual_pointer_v1.h"
          "wlr/types/wlr_text_input_v3.h" "wlr/types/wlr_input_method_v2.h"
          "wlr/util/box.h" "wlr/util/log.h")

@@ -51,6 +51,15 @@
 (defwl "wlr_session_change_vt" wlr-session-change-vt :bool (s :pointer) (vt :uint))
 (defwl "wlr_renderer_autocreate" wlr-renderer-autocreate :pointer (b :pointer))
 (defwl "wlr_renderer_init_wl_display" wlr-renderer-init-wl-display :bool (r :pointer) (d :pointer))
+(defwl "wlr_relative_pointer_manager_v1_create" wlr-relative-pointer-manager-v1-create :pointer (d :pointer))
+(defwl "wlr_relative_pointer_manager_v1_send_relative_motion" wlr-relative-pointer-manager-v1-send-relative-motion
+  :void (m :pointer) (seat :pointer) (time-usec :uint64)
+  (dx :double) (dy :double) (dx-unaccel :double) (dy-unaccel :double))
+(defwl "wlr_pointer_constraints_v1_create" wlr-pointer-constraints-v1-create :pointer (d :pointer))
+(defwl "wlr_pointer_constraints_v1_constraint_for_surface" wlr-pointer-constraints-v1-constraint-for-surface
+  :pointer (pc :pointer) (surface :pointer) (seat :pointer))
+(defwl "wlr_pointer_constraint_v1_send_activated" wlr-pointer-constraint-v1-send-activated :void (c :pointer))
+(defwl "wlr_pointer_constraint_v1_send_deactivated" wlr-pointer-constraint-v1-send-deactivated :void (c :pointer))
 (defwl "wlr_renderer_get_drm_fd" wlr-renderer-get-drm-fd :int (r :pointer))
 (defwl "wlr_linux_drm_syncobj_manager_v1_create" wlr-linux-drm-syncobj-manager-v1-create :pointer
   (d :pointer) (version :uint32) (drm-fd :int))

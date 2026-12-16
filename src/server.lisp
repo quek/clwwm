@@ -123,6 +123,7 @@
 
 (defun set-output-mode (mode)
   "MODE: :main / :both / :second / NIL"
+  (log-line "output mode ~a -> ~a" *output-mode* mode)
   (setf *output-mode* mode)
   (apply-output-mode)
   mode)
@@ -251,6 +252,10 @@
 (defun setenv (name value)
   (cffi:foreign-funcall "setenv" :string name :string value :int 1 :int))
 
+(defvar *direct-scanout* t
+  "NIL なら、全画面ウィンドウの直接スキャンアウトを使わない。NVIDIA で全画面が真っ黒になるとき NIL にする
+(init.lisp で (setf *direct-scanout* nil))。起動時だけ効く。")
+
 (defun enable-explicit-sync ()
   "wp_linux_drm_syncobj_v1 (explicit sync) を公開する。NVIDIA では、これがないと
 Chromium 系 (Vivaldi など) の描画がちらつく。レンダラとバックエンドが対応しているときだけ。"
@@ -279,7 +284,8 @@ Chromium 系 (Vivaldi など) の描画がちらつく。レンダラとバッ�
     (when (cffi:null-pointer-p *renderer*) (error "wlr_renderer_autocreate failed"))
     (wlr-renderer-init-wl-display *renderer* *display*)
     (setf *allocator* (wlr-allocator-autocreate *backend* *renderer*)
-          *scene* (wlr-scene-create)
+          *scene* (progn (unless *direct-scanout* (setenv "WLR_SCENE_DISABLE_DIRECT_SCANOUT" "1"))
+                         (wlr-scene-create))
           *output-layout* (wlr-output-layout-create *display*)
           *scene-layout* (wlr-scene-attach-output-layout *scene* *output-layout*))
     (enable-explicit-sync)
@@ -311,6 +317,7 @@ Chromium 系 (Vivaldi など) の描画がちらつく。レンダラとバッ�
           (deco-mgr (wlr-xdg-decoration-manager-v1-create *display*)))
       (setf *seat* (wlr-seat-create *display* "seat0"))
       (setup-cursor)
+      (setup-pointer-constraints)
       (add-listener (sig *backend* +off-backend-new-output+) #'handle-new-output)
       (add-listener (sig *backend* +off-backend-new-input+) #'handle-new-input)
       (add-listener (sig xdg-shell +off-xdg-shell-new-toplevel+) #'handle-new-toplevel)

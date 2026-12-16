@@ -203,6 +203,68 @@
     (multiple-value-bind (cx cy) (cursor-pos)
       (wlr-scene-node-set-position *drag-icon* (round cx) (round cy)))))
 
+;;; ---- 相対ポインタ / ポインタ拘束 (ゲームなどの視点操作用)
+(defvar *relative-pointer* nil "zwp_relative_pointer_manager_v1")
+(defvar *constraints* nil "zwp_pointer_constraints_v1")
+(defvar *constraint* nil "有効なポインタ拘束 (なければ NIL)")
+(defvar *constraint-win* nil "*constraint* のウィンドウ")
+(defconstant +constraint-locked+ 0)
+
+(defun deactivate-constraint ()
+  (when *constraint*
+    (wlr-pointer-constraint-v1-send-deactivated *constraint*)
+    (setf *constraint* nil *constraint-win* nil)))
+
+(defun update-constraint (win surface)
+  "ポインタが SURFACE の上にあるなら、その surface のポインタ拘束を有効にする。"
+  (let ((c (if (and surface *constraints*)
+               (wlr-pointer-constraints-v1-constraint-for-surface *constraints* surface *seat*)
+               (cffi:null-pointer))))
+    (cond ((cffi:null-pointer-p c) (deactivate-constraint))
+          ((and *constraint* (cffi:pointer-eq c *constraint*)) nil)
+          (t (deactivate-constraint)
+             (setf *constraint* c *constraint-win* win)
+             (wlr-pointer-constraint-v1-send-activated c)))))
+
+(defun setup-pointer-constraints ()
+  (setf *relative-pointer* (wlr-relative-pointer-manager-v1-create *display*)
+        *constraints* (wlr-pointer-constraints-v1-create *display*))
+  (add-listener (sig *constraints* +off-constraints-new+)
+                (lambda (c)
+                  (listen-until-destroy
+                   (sig c +off-constraint-destroy+) '()
+                   (lambda ()
+                     (when (and *constraint* (cffi:pointer-eq c *constraint*))
+                       (setf *constraint* nil *constraint-win* nil))))
+                  ;; すでにポインタがその surface の上にあれば、すぐ有効にする
+                  (multiple-value-bind (cx cy) (cursor-pos)
+                    (multiple-value-bind (w surface) (desktop-at cx cy)
+                      (update-constraint w surface))))))
+
+(defun handle-pointer-motion (e)
+  "相対モーションを client に送り、ポインタ拘束 (lock / confine) を守ってカーソルを動かす。"
+  (let ((dx (cffi:mem-ref e :double +off-motion-event-dx+))
+        (dy (cffi:mem-ref e :double +off-motion-event-dy+))
+        (time (cffi:mem-ref e :uint32 +off-motion-event-time+)))
+    (wlr-relative-pointer-manager-v1-send-relative-motion
+     *relative-pointer* *seat* (* time 1000) dx dy
+     (cffi:mem-ref e :double +off-motion-event-udx+)
+     (cffi:mem-ref e :double +off-motion-event-udy+))
+    ;; フォーカスが外れたウィンドウの拘束は解く
+    (when (and *constraint* (not (eq *constraint-win* *focused*)))
+      (deactivate-constraint))
+    (cond
+      ((and *constraint* (= (cffi:mem-ref *constraint* :int +off-constraint-type+) +constraint-locked+))
+       nil)                             ; lock: カーソルは動かさない
+      (t
+       (when *constraint*               ; confine: ウィンドウの中に収める
+         (multiple-value-bind (cx cy) (cursor-pos)
+           (let ((w *constraint-win*))
+             (setf dx (- (max (win-x w) (min (+ cx dx) (+ (win-x w) (win-w w) -1))) cx)
+                   dy (- (max (win-y w) (min (+ cy dy) (+ (win-y w) (win-h w) -1))) cy)))))
+       (wlr-cursor-move *cursor* (cffi:mem-ref e :pointer +off-motion-event-pointer+) dx dy)
+       (process-cursor-motion time)))))
+
 (defun process-cursor-motion (time)
   (update-drag-icon)
   (multiple-value-bind (cx cy) (cursor-pos)
@@ -228,9 +290,11 @@
        (multiple-value-bind (w surface sx sy) (desktop-at cx cy)
          (cond
            ((null surface)
+            (deactivate-constraint)
             (set-cursor-image "default")
             (wlr-seat-pointer-notify-clear-focus *seat*))
            (t
+            (update-constraint w surface)
             (wlr-seat-pointer-notify-enter *seat* surface sx sy)
             (wlr-seat-pointer-notify-motion *seat* time sx sy)))
          (when (and w *focus-follows-mouse* (not (eq w *focused*)) (visible-p w))
@@ -268,11 +332,7 @@
   (wlr-cursor-attach-output-layout *cursor* *output-layout*)
   (setf *xcursor-manager* (wlr-xcursor-manager-create (cffi:null-pointer) 24))
   (add-listener (sig *cursor* +off-cursor-motion+)
-                (lambda (e)
-                  (wlr-cursor-move *cursor* (cffi:mem-ref e :pointer +off-motion-event-pointer+)
-                                   (cffi:mem-ref e :double +off-motion-event-dx+)
-                                   (cffi:mem-ref e :double +off-motion-event-dy+))
-                  (process-cursor-motion (cffi:mem-ref e :uint32 +off-motion-event-time+))))
+                #'handle-pointer-motion)
   (add-listener (sig *cursor* +off-cursor-motion-absolute+)
                 (lambda (e)
                   (wlr-cursor-warp-absolute *cursor* (cffi:mem-ref e :pointer +off-abs-event-pointer+)

@@ -158,3 +158,8 @@
 +off-output-refresh+|offsetof(struct wlr_output, refresh)
 +off-renderer-timeline+|offsetof(struct wlr_renderer, features.timeline)
 +off-backend-timeline+|offsetof(struct wlr_backend, features.timeline)
++off-motion-event-udx+|offsetof(struct wlr_pointer_motion_event, unaccel_dx)
++off-motion-event-udy+|offsetof(struct wlr_pointer_motion_event, unaccel_dy)
++off-constraint-type+|offsetof(struct wlr_pointer_constraint_v1, type)
++off-constraint-destroy+|offsetof(struct wlr_pointer_constraint_v1, events.destroy)
++off-constraints-new+|offsetof(struct wlr_pointer_constraints_v1, events.new_constraint)

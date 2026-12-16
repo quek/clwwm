@@ -10,7 +10,7 @@
          "wlr/types/wlr_seat.h" "wlr/types/wlr_xdg_shell.h"
          "wlr/types/wlr_cursor.h" "wlr/types/wlr_keyboard.h"
          "wlr/types/wlr_pointer.h" "wlr/types/wlr_input_device.h"
-         "wlr/types/wlr_xcursor_manager.h" "wlr/types/wlr_linux_drm_syncobj_v1.h" "wlr/types/wlr_xdg_decoration_v1.h"
+         "wlr/types/wlr_xcursor_manager.h" "wlr/types/wlr_linux_drm_syncobj_v1.h" "wlr/types/wlr_pointer_constraints_v1.h" "wlr/types/wlr_relative_pointer_v1.h" "wlr/types/wlr_xdg_decoration_v1.h"
          "wlr/types/wlr_cursor_shape_v1.h" "wlr/types/wlr_layer_shell_v1.h" "wlr/types/wlr_virtual_keyboard_v1.h" "wlr/types/wlr_virtual_pointer_v1.h"
          "wlr/types/wlr_text_input_v3.h" "wlr/types/wlr_input_method_v2.h"
          "wlr/util/box.h" "wlr/util/log.h")
@@ -335,3 +335,13 @@
 (constant (+off-renderer-timeline+ "CLWWM_OFF_RENDERER_TIMELINE"))
 (define "CLWWM_OFF_BACKEND_TIMELINE" "offsetof(struct wlr_backend, features.timeline)")
 (constant (+off-backend-timeline+ "CLWWM_OFF_BACKEND_TIMELINE"))
+(define "CLWWM_OFF_MOTION_EVENT_UDX" "offsetof(struct wlr_pointer_motion_event, unaccel_dx)")
+(constant (+off-motion-event-udx+ "CLWWM_OFF_MOTION_EVENT_UDX"))
+(define "CLWWM_OFF_MOTION_EVENT_UDY" "offsetof(struct wlr_pointer_motion_event, unaccel_dy)")
+(constant (+off-motion-event-udy+ "CLWWM_OFF_MOTION_EVENT_UDY"))
+(define "CLWWM_OFF_CONSTRAINT_TYPE" "offsetof(struct wlr_pointer_constraint_v1, type)")
+(constant (+off-constraint-type+ "CLWWM_OFF_CONSTRAINT_TYPE"))
+(define "CLWWM_OFF_CONSTRAINT_DESTROY" "offsetof(struct wlr_pointer_constraint_v1, events.destroy)")
+(constant (+off-constraint-destroy+ "CLWWM_OFF_CONSTRAINT_DESTROY"))
+(define "CLWWM_OFF_CONSTRAINTS_NEW" "offsetof(struct wlr_pointer_constraints_v1, events.new_constraint)")
+(constant (+off-constraints-new+ "CLWWM_OFF_CONSTRAINTS_NEW"))

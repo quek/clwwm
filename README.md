@@ -145,6 +145,8 @@ Mod を使うキーバインドはコンポジタが先に処理するので、I
   出力の追加 / 削除は `clwwm: output NAME added|removed` として通常ログにも出る。
 - NVIDIA (プロプライエタリ) で表示が乱れる場合は、wlroots の環境変数
   `WLR_NO_HARDWARE_CURSORS=1` / `WLR_DRM_NO_ATOMIC=1` / `WLR_DRM_NO_MODIFIERS=1` を試す。
+- NVIDIA でゲームなどの全画面が真っ黒になるときは、`init.lisp` に `(setf *direct-scanout* nil)` (直接スキャンアウトを使わない。起動時だけ効く)。
+  Wine / Proton のゲームのマウス視点 (相対ポインタ・ポインタ拘束) には対応している。
 
 ## 既知の制限
 

@@ -560,6 +560,7 @@ DOC はショートカット一覧 (Mod+Shift+/) に出す説明。"
         (declare (ignore rest))
         (when (and (= bsym sym)
                    (= mods (logior mask (if use-mod *mod* 0))))
+          (log-line "key: ~a" (fifth b))
           (funcall fn)
           (return t))))))
 
