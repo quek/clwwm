@@ -333,6 +333,9 @@ init.lisp で (setf *cursor-theme* \"...\")。実行中は (set-cursor-theme ...
 (defvar *cursor-size* nil
   "カーソルのサイズ (px)。NIL なら環境変数 XCURSOR_SIZE、それも無ければ 24。実行中は (set-cursor-theme ...) で変える。")
 
+;; ffi.lisp は reload の対象外なので、実行中に反映できるようここで宣言する
+(defwl "wlr_xcursor_manager_destroy" wlr-xcursor-manager-destroy :void (m :pointer))
+
 (defun make-xcursor-manager ()
   "*cursor-theme* と *cursor-size* (無ければ環境変数、既定 24) で xcursor manager を作る。
 子プロセスにも同じテーマを渡すため XCURSOR_THEME / XCURSOR_SIZE も更新する。"

@@ -140,7 +140,6 @@
 (defwl "wlr_cursor_set_surface" wlr-cursor-set-surface :void
   (c :pointer) (s :pointer) (hx :int32) (hy :int32))
 (defwl "wlr_xcursor_manager_create" wlr-xcursor-manager-create :pointer (name :pointer) (size :uint32))
-(defwl "wlr_xcursor_manager_destroy" wlr-xcursor-manager-destroy :void (m :pointer))
 (defwl "wlr_keyboard_set_keymap" wlr-keyboard-set-keymap :bool (kb :pointer) (km :pointer))
 (defwl "wlr_keyboard_set_repeat_info" wlr-keyboard-set-repeat-info :void
   (kb :pointer) (rate :int32) (delay :int32))
