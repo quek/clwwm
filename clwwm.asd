@@ -34,6 +34,7 @@
      (:file "wm")
      (:file "ime")
      (:file "eval")
+     (:file "quit")
      (:file "picker")
      (:file "screenshot")
      (:file "input")

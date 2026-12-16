@@ -70,7 +70,8 @@ NixOS でセッションとして使う例:
 | `Mod+w` / `Mod+e` | ブラウザ (`*browser*` 既定 Vivaldi) / エディタ (`*editor*` 既定 Emacs)。すでにあればフォーカス (`*browser-app-id*` `*editor-app-id*`) |
 | `Mod+d` | ランチャー (`*launcher*`、既定は Noctalia のランチャーパネル) |
 | `Mod+k` | ウィンドウを閉じる |
-| `Mod+Shift+e` | 終了 |
+| `Mod+Shift+e` | 全ウィンドウに閉じる要求を送り、全部閉じたら終了する。保存の確認などで残っているウィンドウがあれば終了しない (30 秒待つ。`*quit-timeout*`) |
+| `Mod+Ctrl+Shift+e` | 強制終了 (ウィンドウを閉じずに終わる) |
 | `Mod+j` / `Mod+Tab` / `Mod+Shift+Tab` | フォーカス移動 (次 / 次 / 前) |
 | `Mod+Shift+j` / `Mod+Shift+k` | ウィンドウの入れ替え |
 | `Mod+Shift+Return` | マスターにする (zoom) |
