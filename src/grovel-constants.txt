@@ -156,3 +156,5 @@
 +off-output-width+|offsetof(struct wlr_output, width)
 +off-output-height+|offsetof(struct wlr_output, height)
 +off-output-refresh+|offsetof(struct wlr_output, refresh)
++off-renderer-timeline+|offsetof(struct wlr_renderer, features.timeline)
++off-backend-timeline+|offsetof(struct wlr_backend, features.timeline)

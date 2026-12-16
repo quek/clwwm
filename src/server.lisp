@@ -251,6 +251,16 @@
 (defun setenv (name value)
   (cffi:foreign-funcall "setenv" :string name :string value :int 1 :int))
 
+(defun enable-explicit-sync ()
+  "wp_linux_drm_syncobj_v1 (explicit sync) を公開する。NVIDIA では、これがないと
+Chromium 系 (Vivaldi など) の描画がちらつく。レンダラとバックエンドが対応しているときだけ。"
+  (let ((fd (wlr-renderer-get-drm-fd *renderer*)))
+    (when (and (>= fd 0)
+               (cffi:mem-ref *renderer* :bool +off-renderer-timeline+)
+               (cffi:mem-ref *backend* :bool +off-backend-timeline+))
+      (wlr-linux-drm-syncobj-manager-v1-create *display* 1 fd)
+      (log-line "explicit sync enabled"))))
+
 (defun main ()
   ;; CLWWM_DEBUG=1 で wlroots のデバッグログ (DRM のコミット / page-flip など) も出す
   (wlr-log-init (if (sb-ext:posix-getenv "CLWWM_DEBUG") 3 2) (cffi:null-pointer))
@@ -272,6 +282,7 @@
           *scene* (wlr-scene-create)
           *output-layout* (wlr-output-layout-create *display*)
           *scene-layout* (wlr-scene-attach-output-layout *scene* *output-layout*))
+    (enable-explicit-sync)
     (wlr-compositor-create *display* 6 *renderer*)
     (wlr-subcompositor-create *display*)
     (wlr-data-device-manager-create *display*)

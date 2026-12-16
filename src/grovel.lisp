@@ -10,7 +10,7 @@
          "wlr/types/wlr_seat.h" "wlr/types/wlr_xdg_shell.h"
          "wlr/types/wlr_cursor.h" "wlr/types/wlr_keyboard.h"
          "wlr/types/wlr_pointer.h" "wlr/types/wlr_input_device.h"
-         "wlr/types/wlr_xcursor_manager.h" "wlr/types/wlr_xdg_decoration_v1.h"
+         "wlr/types/wlr_xcursor_manager.h" "wlr/types/wlr_linux_drm_syncobj_v1.h" "wlr/types/wlr_xdg_decoration_v1.h"
          "wlr/types/wlr_cursor_shape_v1.h" "wlr/types/wlr_layer_shell_v1.h" "wlr/types/wlr_virtual_keyboard_v1.h" "wlr/types/wlr_virtual_pointer_v1.h"
          "wlr/types/wlr_text_input_v3.h" "wlr/types/wlr_input_method_v2.h"
          "wlr/util/box.h" "wlr/util/log.h")
@@ -331,3 +331,7 @@
 (constant (+off-output-height+ "CLWWM_OFF_OUTPUT_HEIGHT"))
 (define "CLWWM_OFF_OUTPUT_REFRESH" "offsetof(struct wlr_output, refresh)")
 (constant (+off-output-refresh+ "CLWWM_OFF_OUTPUT_REFRESH"))
+(define "CLWWM_OFF_RENDERER_TIMELINE" "offsetof(struct wlr_renderer, features.timeline)")
+(constant (+off-renderer-timeline+ "CLWWM_OFF_RENDERER_TIMELINE"))
+(define "CLWWM_OFF_BACKEND_TIMELINE" "offsetof(struct wlr_backend, features.timeline)")
+(constant (+off-backend-timeline+ "CLWWM_OFF_BACKEND_TIMELINE"))

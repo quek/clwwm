@@ -51,6 +51,9 @@
 (defwl "wlr_session_change_vt" wlr-session-change-vt :bool (s :pointer) (vt :uint))
 (defwl "wlr_renderer_autocreate" wlr-renderer-autocreate :pointer (b :pointer))
 (defwl "wlr_renderer_init_wl_display" wlr-renderer-init-wl-display :bool (r :pointer) (d :pointer))
+(defwl "wlr_renderer_get_drm_fd" wlr-renderer-get-drm-fd :int (r :pointer))
+(defwl "wlr_linux_drm_syncobj_manager_v1_create" wlr-linux-drm-syncobj-manager-v1-create :pointer
+  (d :pointer) (version :uint32) (drm-fd :int))
 (defwl "wlr_allocator_autocreate" wlr-allocator-autocreate :pointer (b :pointer) (r :pointer))
 (defwl "wlr_output_layout_create" wlr-output-layout-create :pointer (d :pointer))
 (defwl "wlr_output_layout_add_auto" wlr-output-layout-add-auto :pointer (l :pointer) (o :pointer))
