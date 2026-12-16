@@ -67,6 +67,10 @@
      (lambda ()
        (ime-keyboard-removed kb)
        (setf *keyboards* (remove kb *keyboards* :test #'cffi:pointer-eq))
+       ;; seat のキーボードが消えるデバイスだったら、残りの 1 つに付け替える。NULL のままだと、
+       ;; そのあとに wl_keyboard を取ったクライアントは keymap をもらえず、modifiers で落ちる (slurp など)
+       (when (and *keyboards* (cffi:pointer-eq (wlr-seat-get-keyboard *seat*) kb))
+         (wlr-seat-set-keyboard *seat* (first (last *keyboards*))))
        (update-capabilities)))
     (wlr-seat-set-keyboard *seat* kb)
     (push kb *keyboards*)

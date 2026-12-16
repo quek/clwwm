@@ -242,9 +242,12 @@
   (color-array *background-color*
                (lambda (c) (wlr-scene-rect-create *scene* 8192 8192 c))))
 
+(defvar *nested* nil "起動時にすでに Wayland / X11 の中にいた (ネスト実行) とき T。")
+
 (defun decide-mod ()
   "Mod キーを決める。CLWWM_MOD で指定、なければネスト実行 (Wayland/X11 の中) なら Alt、実機なら Logo。"
   (let ((env (sb-ext:posix-getenv "CLWWM_MOD")))
+    (setf *nested* (and (or (sb-ext:posix-getenv "WAYLAND_DISPLAY") (sb-ext:posix-getenv "DISPLAY")) t))
     (setf *mod*
           (cond ((and env (string-equal env "alt")) +mod-alt+)
                 ((and env (member env '("logo" "super") :test #'string-equal)) +mod-logo+)
@@ -254,7 +257,33 @@
 (defun setenv (name value)
   (cffi:foreign-funcall "setenv" :string name :string value :int 1 :int))
 
+(defvar *export-session-environment* :auto
+  "起動時に WAYLAND_DISPLAY / XDG_CURRENT_DESKTOP / XDG_SESSION_TYPE を systemd --user と D-Bus の起動環境へ渡すか。
+ポータル (OBS の画面共有など) がこの環境を見て clwwm のセッションを判断する。
+:auto なら実機 (Wayland / X11 の中でない) のときだけ渡す。ネスト実行が、実機のセッションの環境を上書きしないため。
+T なら常に、NIL なら渡さない。")
+
+(defvar *session-target* "clwwm-session.target"
+  "環境を渡したあとに systemd --user で起動するターゲット。graphical-session.target を BindsTo するもの
+(niri の niri.service にあたる。xdg-desktop-portal などは graphical-session.target が動いていないと起動しない)。
+NIL なら起動しない。ユニットがなければログに出すだけ。")
+
+(defun export-session-environment (nested)
+  "systemd --user と D-Bus の起動環境へ、このセッションの環境変数を渡し、*session-target* を起動する。
+NESTED は *nested* (ネスト実行か)。"
+  (when (if (eq *export-session-environment* :auto) (not nested) *export-session-environment*)
+    (let ((vars "WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE"))
+      (handler-case
+          (sb-ext:run-program
+           "sh" (list "-c" (format nil "systemctl --user import-environment ~a && ~
+dbus-update-activation-environment --systemd ~a~@[ && systemctl --user start ~a~]"
+                                   vars vars *session-target*))
+           :search t :wait nil :input nil :output nil :error nil)
+        (error (e) (format t "clwwm: exporting the session environment failed: ~a~%" e))))))
+
 (defvar *log-level* nil
+
+
   "wlroots のログの詳しさ: :silent / :error / :info / :debug。NIL なら CLWWM_DEBUG があれば :debug、なければ :info。
 実行中でも (set-log-level :debug) で変えられる (Mod+: の入力欄からでも)。")
 (defvar *log-file* nil
@@ -372,6 +401,7 @@ Chromium 系 (Vivaldi など) の描画がちらつく。レンダラとバッ�
       (setenv "WAYLAND_DISPLAY" socket)
       (setenv "XDG_SESSION_TYPE" "wayland")
       (setenv "XDG_CURRENT_DESKTOP" "clwwm")
+      (export-session-environment *nested*)
       (format t "clwwm: listening on WAYLAND_DISPLAY=~a (Mod = ~a)~%" socket
               (mod-name))
       (finish-output)
