@@ -62,3 +62,6 @@
 ;;; 省略すると XCURSOR_THEME / XCURSOR_SIZE (無ければ 24) に従う。
 ;; (setf *cursor-theme* "Bibata-Modern-Ice"
 ;;       *cursor-size* 24)
+
+;;; --- マウスカーソルの速さ: 移動量にかける倍率 (既定 1.0 = 等倍)
+;; (setf *pointer-speed* 1.25d0)

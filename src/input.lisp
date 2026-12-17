@@ -18,6 +18,9 @@
   "キーボードを認識したとき NumLock を on にするか (niri の keyboard { numlock } と同じ)。
 init.lisp で (setf *numlock* nil) にすれば off のまま。")
 
+(defvar *pointer-speed* 1.0d0
+  "マウスカーソルの移動量にかける倍率 (1.0 で等倍)。init.lisp で (setf *pointer-speed* 1.5d0) などと変えられる。")
+
 ;; ffi.lisp は reload されないので、ここで宣言する
 (defwl "xkb_keymap_mod_get_index" xkb-keymap-mod-get-index :uint32 (km :pointer) (name :string))
 (defwl "wlr_keyboard_notify_modifiers" wlr-keyboard-notify-modifiers :void
@@ -269,8 +272,8 @@ init.lisp で (setf *numlock* nil) にすれば off のまま。")
 
 (defun handle-pointer-motion (e)
   "相対モーションを client に送り、ポインタ拘束 (lock / confine) を守ってカーソルを動かす。"
-  (let ((dx (cffi:mem-ref e :double +off-motion-event-dx+))
-        (dy (cffi:mem-ref e :double +off-motion-event-dy+))
+  (let ((dx (* *pointer-speed* (cffi:mem-ref e :double +off-motion-event-dx+)))
+        (dy (* *pointer-speed* (cffi:mem-ref e :double +off-motion-event-dy+)))
         (time (cffi:mem-ref e :uint32 +off-motion-event-time+)))
     (wlr-relative-pointer-manager-v1-send-relative-motion
      *relative-pointer* *seat* (* time 1000) dx dy
@@ -399,7 +402,7 @@ init.lisp で (setf *cursor-theme* \"...\")。実行中は (set-cursor-theme ...
   (wlr-cursor-attach-output-layout *cursor* *output-layout*)
   (setf *xcursor-manager* (make-xcursor-manager))
   (add-listener (sig *cursor* +off-cursor-motion+)
-                #'handle-pointer-motion)
+                (lambda (e) (handle-pointer-motion e)))
   (add-listener (sig *cursor* +off-cursor-motion-absolute+)
                 (lambda (e)
                   (wlr-cursor-warp-absolute *cursor* (cffi:mem-ref e :pointer +off-abs-event-pointer+)
