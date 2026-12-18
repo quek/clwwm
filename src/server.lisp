@@ -141,40 +141,10 @@
 
 (defvar *output-mode-pending* nil "出力モードの適用を予約済みか")
 
-;; 使わないモニターは、点けずに消すだけにする。カーネルのコンソール (起動時やサスペンド復帰時のメッセージ) が
-;; 点けたままにしているので、何もしないとその文字が出たままになる (wlroots はこれを enabled の出力として作る)。
-;; 消すのも 1 回のモード設定なので、復帰直後のドライバが落ち着くまで *disable-unused-delay* ミリ秒待つ。
-(defvar *disable-unused-delay* 3000 "出力が揃ってから、使わないモニターを消すまでのミリ秒")
-(defvar *disable-unused-timer* nil)
-
-(defun disable-unused-outputs ()
-  "接続されていて、使っていない (出力モードで使わない) のに点いているモニターを消す。"
-  (let ((wanted (wanted-monitors)))
-    (dolist (m *all-monitors*)
-      (when (and (mon-output m) (not (mon-active m)) (not (member m wanted))
-                 (cffi:mem-ref (mon-output m) :bool +off-output-enabled+))
-        (if (disable-output (mon-output m))
-            (log-line "clwwm: output ~a: turned off (unused)" (mon-name m))
-            (log-line "clwwm: output ~a: turning off failed" (mon-name m)))))))
-
-(cffi:defcallback disable-unused-outputs-timer :int ((data :pointer))
-  (declare (ignore data))
-  (handler-case (disable-unused-outputs)
-    (error (e) (format *error-output* "~&clwwm: turning off unused outputs: ~a~%" e)))
-  0)
-
-(defun schedule-disable-unused-outputs ()
-  (unless *disable-unused-timer*
-    (setf *disable-unused-timer*
-          (wl-event-loop-add-timer (wl-display-get-event-loop *display*)
-                                   (cffi:callback disable-unused-outputs-timer) (cffi:null-pointer))))
-  (wl-event-source-timer-update *disable-unused-timer* *disable-unused-delay*))
-
 (cffi:defcallback apply-output-mode-idle :void ((data :pointer))
   (declare (ignore data))
   (setf *output-mode-pending* nil)
-  (handler-case (progn (apply-output-mode)
-                       (schedule-disable-unused-outputs))
+  (handler-case (apply-output-mode)
     (error (e) (format *error-output* "~&clwwm: applying the output mode: ~a~%" e))))
 
 (defun schedule-apply-output-mode ()
