@@ -103,6 +103,7 @@
 
 (defun enter-lock ()
   (ensure-lock-tree)
+  (ui-modal-close)
   (setf *lock-state* :locked)
   (when *grab* (end-grab))
   (deactivate-constraint)

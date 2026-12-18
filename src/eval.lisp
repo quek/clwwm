@@ -1,6 +1,7 @@
-;;;; Mod+: で Lisp の式を評価して結果を見る (stumpwm の colon コマンド風)
+;;;; Lisp の式の評価 (evaluate-string) と、Mod+: の以前の版 (*popup-style* :terminal)
 ;;;;
-;;;; コンポジタは文字を描画できないので、入力欄と結果表示は小さな浮動ターミナルに任せる。
+;;;; 既定の版 (clwwm 自身が入力欄を描く) は prompt.lisp。
+;;;; 以前の版では、入力欄と結果表示を小さな浮動ターミナルに任せる。
 ;;;; ターミナル内のシェルスクリプトが、入力した 1 行をファイル (req) に書き、
 ;;;; コンポジタがそれを評価して結果をファイル (res) に書き戻し、スクリプトが表示する。
 ;;;; 評価はコンポジタ本体のスレッドで行うので、REPL (Swank) と同じように状態を直接触れる。
@@ -35,8 +36,8 @@ read -r _
 
 (defun evaluate-string (text)
   "TEXT の式を clwwm パッケージで順に評価して、標準出力と最後の値を文字列にする。
-エラーはコンポジタを止めずに、メッセージとして返す。"
-  (let ((out (make-string-output-stream)))
+エラーはコンポジタを止めずに、メッセージとして返す。2 つ目の値は、エラーになったら T。"
+  (let ((out (make-string-output-stream)) (error-p nil))
     (let ((*standard-output* out) (*error-output* out)
           (*package* (find-package :clwwm))
           (*print-pretty* nil) (*print-length* 50) (*print-level* 5))
@@ -47,9 +48,12 @@ read -r _
                     until (eq form in)
                     do (setf values (multiple-value-list (eval form))))
               (format out "~&~:[=> ~{~s~^, ~}~;=> (値なし)~]" (null values) values)))
-        (serious-condition (e) (format out "~&エラー: ~a" e))))
+        (serious-condition (e)
+          (setf error-p t)
+          (format out "~&エラー: ~a" e))))
     (let ((s (get-output-stream-string out)))
-      (if (> (length s) 3000) (concatenate 'string (subseq s 0 3000) "…") s))))
+      (values (if (> (length s) 3000) (concatenate 'string (subseq s 0 3000) "…") s)
+              error-p))))
 
 (defun poll-eval-request ()
   "入力ファイルが来ていれば評価して、結果ファイルを書く。"
@@ -85,8 +89,9 @@ read -r _
   (setf *eval-waiting* t *eval-seen* nil)
   (wl-event-source-timer-update *eval-timer* 50))
 
-(defun show-eval-prompt ()
-  "式の入力欄 (浮動ターミナル) を開く。すでに開いていれば閉じる。"
+(defun show-eval-prompt-terminal ()
+  "式の入力欄 (浮動ターミナル) を開く。すでに開いていれば閉じる。
+*popup-style* が :terminal のときに使う、ghostty による以前の版。"
   (unless (find-window-by-app-id *eval-app-id*)
     (ensure-directories-exist (eval-dir))
     (start-eval-polling))

@@ -117,11 +117,30 @@ init.lisp で (setf *numlock* nil) にすれば off のまま。")
     (t nil)))
 
 ;;; ---------------------------------------------------------------- キーボード
+(defun kb-xkb-state (kb)
+  "キーボードの xkb_state。キーマップ未設定なら NIL。"
+  (let ((state (cffi:mem-ref kb :pointer +off-keyboard-xkb-state+)))
+    (and (not (cffi:null-pointer-p state)) state)))
+
+(defun key-sym (kb keycode)
+  "修飾を考えた keysym (Shift+Tab なら ISO_Left_Tab)。KEYCODE は libinput の番号。"
+  (let ((state (kb-xkb-state kb)))
+    (if state (xkb-state-key-get-one-sym state (+ keycode 8)) 0)))
+
+(defun key-text (kb keycode)
+  "キーが打つ文字列 (UTF-8)。文字を打たないキーなら \"\"。"
+  (let ((state (kb-xkb-state kb)))
+    (if state
+        (cffi:with-foreign-pointer (buf 64)
+          (let ((n (xkb-state-key-get-utf8 state (+ keycode 8) buf 64)))
+            (if (plusp n) (cffi:foreign-string-to-lisp buf :count n :encoding :utf-8) "")))
+        "")))
+
 (defun key-base-keysym (kb xkb-key)
   "修飾なし (level 0) の keysym。キーマップ未設定なら 0。"
-  (let ((state (cffi:mem-ref kb :pointer +off-keyboard-xkb-state+))
+  (let ((state (kb-xkb-state kb))
         (keymap (cffi:mem-ref kb :pointer +off-keyboard-keymap+)))
-    (if (or (cffi:null-pointer-p state) (cffi:null-pointer-p keymap))
+    (if (or (null state) (cffi:null-pointer-p keymap))
         0
         (let ((layout (xkb-state-key-get-layout state xkb-key)))
           (cffi:with-foreign-object (out :pointer)
@@ -149,7 +168,11 @@ init.lisp で (setf *numlock* nil) にすれば off のまま。")
               (sym (key-base-keysym kb (+ keycode 8))))
          ;; ロック中はキーバインドを効かせない (VT 切り替えだけは残す)
          (when (or (handle-vt-switch mods sym)
-                   (and (not (locked-p)) (dispatch-binding mods sym)))
+                   (and (not (locked-p))
+                        ;; clwwm 自身の画面 (ウィンドウ選択など) を出している間は、キーはすべてそれが受け取る
+                        (if (ui-modal-active-p)
+                            (ui-modal-handle-key kb keycode mods)
+                            (dispatch-binding mods sym))))
            (setf handled t)
            (pushnew keycode *swallowed-keys*))))
       (t
@@ -359,6 +382,9 @@ init.lisp で (setf *numlock* nil) にすれば off のまま。")
            (wlr-seat-pointer-notify-button *seat* time button state)))
       ((locked-p)
        (wlr-seat-pointer-notify-button *seat* time button state))
+      ((ui-modal-active-p)
+       (multiple-value-bind (cx cy) (cursor-pos)
+         (ui-modal-handle-button cx cy)))
       (t
        (multiple-value-bind (cx cy) (cursor-pos)
         (multiple-value-bind (w surface) (desktop-at cx cy)

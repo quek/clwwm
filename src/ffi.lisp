@@ -4,6 +4,11 @@
 (cffi:define-foreign-library libwayland-server (:unix "libwayland-server.so"))
 (cffi:define-foreign-library libwlroots (:unix "libwlroots-0.19.so"))
 (cffi:define-foreign-library libxkbcommon (:unix "libxkbcommon.so"))
+;; clwwm 自身が描く画面 (ui.lisp) の文字描き
+(cffi:define-foreign-library libcairo (:unix (:or "libcairo.so.2" "libcairo.so")))
+(cffi:define-foreign-library libgobject (:unix (:or "libgobject-2.0.so.0" "libgobject-2.0.so")))
+(cffi:define-foreign-library libpango (:unix (:or "libpango-1.0.so.0" "libpango-1.0.so")))
+(cffi:define-foreign-library libpangocairo (:unix (:or "libpangocairo-1.0.so.0" "libpangocairo-1.0.so")))
 ;; 稼働中にこのファイルを読み直しても、ライブラリを開き直してはいけない。
 ;; 開き直すと wlroots の静的な状態が作り直され、次の描画でコンポジタが落ちる。
 (defvar *libraries-loaded* nil)
@@ -11,6 +16,10 @@
   (cffi:use-foreign-library libwayland-server)
   (cffi:use-foreign-library libwlroots)
   (cffi:use-foreign-library libxkbcommon)
+  (cffi:use-foreign-library libcairo)
+  (cffi:use-foreign-library libgobject)
+  (cffi:use-foreign-library libpango)
+  (cffi:use-foreign-library libpangocairo)
   (setf *libraries-loaded* t))
 
 (defmacro defwl (c-name lisp-name ret &rest args)
@@ -42,6 +51,8 @@
 (defwl "xkb_state_key_get_layout" xkb-state-key-get-layout :uint32 (st :pointer) (key :uint32))
 (defwl "xkb_keysym_from_name" xkb-keysym-from-name :uint32 (name :string) (flags :int))
 (defwl "xkb_keysym_to_lower" xkb-keysym-to-lower :uint32 (sym :uint32))
+(defwl "xkb_state_key_get_one_sym" xkb-state-key-get-one-sym :uint32 (st :pointer) (key :uint32))
+(defwl "xkb_state_key_get_utf8" xkb-state-key-get-utf8 :int (st :pointer) (key :uint32) (buf :pointer) (size :size))
 
 ;;; ---- wlroots: backend / render / output
 (defwl "wlr_log_init" wlr-log-init :void (verbosity :int) (callback :pointer))

@@ -910,19 +910,22 @@ WRITE-FN が (runtime-dir)/FILE-NAME に書いた内容を、COMMAND (~a がそ�
         (format nil "~a1-9" (subseq s 0 (1- (length s))))
         s)))
 
+(defun help-entries ()
+  "ショートカット一覧の行: (キー表記 . 説明) のリスト。説明のあるものだけ、登録順。"
+  (loop for (nil nil nil nil spec doc) in (reverse *bindings*)
+        when doc collect (cons (key-label spec doc) doc)))
+
 (defun help-text ()
   "登録済みのバインドを 1 行ずつの文字列にする (説明のあるものだけ)。"
   (with-output-to-string (s)
     (format s "  clwwm ショートカット  (Mod = ~a)~%~%" (mod-name))
-    (dolist (b (reverse *bindings*))
-      (destructuring-bind (mask use-mod sym fn spec doc) b
-        (declare (ignore mask use-mod sym fn))
-        (when doc
-          (format s "  ~22a ~a~%" (key-label spec doc) doc))))
+    (loop for (label . doc) in (help-entries)
+          do (format s "  ~22a ~a~%" label doc))
     (format s "~%  [Enter] で閉じる~%")))
 
-(defun show-help ()
-  "ショートカット一覧を浮動ウィンドウで開く。すでに開いていれば閉じる。"
+(defun show-help-terminal ()
+  "ショートカット一覧を浮動ターミナルで開く。すでに開いていれば閉じる。
+*popup-style* が :terminal のときに使う、ghostty による以前の版。"
   (toggle-popup-terminal *help-app-id* *help-command* "clwwm-help.txt"
                          (lambda (out) (write-string (help-text) out))))
 

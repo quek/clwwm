@@ -12,7 +12,7 @@
          "wlr/types/wlr_pointer.h" "wlr/types/wlr_input_device.h"
          "wlr/types/wlr_xcursor_manager.h" "wlr/types/wlr_linux_drm_syncobj_v1.h" "wlr/types/wlr_pointer_constraints_v1.h" "wlr/types/wlr_xdg_activation_v1.h" "wlr/types/wlr_relative_pointer_v1.h" "wlr/types/wlr_xdg_decoration_v1.h"
          "wlr/types/wlr_cursor_shape_v1.h" "wlr/types/wlr_layer_shell_v1.h" "wlr/types/wlr_virtual_keyboard_v1.h" "wlr/types/wlr_virtual_pointer_v1.h"
-         "wlr/types/wlr_text_input_v3.h" "wlr/types/wlr_input_method_v2.h" "wlr/types/wlr_session_lock_v1.h"
+         "wlr/types/wlr_text_input_v3.h" "wlr/types/wlr_input_method_v2.h" "wlr/types/wlr_session_lock_v1.h" "wlr/types/wlr_buffer.h"
          "wlr/util/box.h" "wlr/util/log.h")
 
 (define "CLWWM_SIZEOF_WL_LISTENER" "sizeof(struct wl_listener)")
@@ -373,3 +373,5 @@
 (constant (+off-lock-surface-surface+ "CLWWM_OFF_LOCK_SURFACE_SURFACE"))
 (define "CLWWM_OFF_LOCK_SURFACE_DESTROY" "offsetof(struct wlr_session_lock_surface_v1, events.destroy)")
 (constant (+off-lock-surface-destroy+ "CLWWM_OFF_LOCK_SURFACE_DESTROY"))
+(define "CLWWM_SIZEOF_WLR_BUFFER" "sizeof(struct wlr_buffer)")
+(constant (+sizeof-wlr-buffer+ "CLWWM_SIZEOF_WLR_BUFFER"))

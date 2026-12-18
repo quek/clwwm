@@ -187,6 +187,7 @@
                    (arrange-layers))))
      (lambda ()
        (log-line "clwwm: output ~a removed" name)
+       (ui-modal-close)                 ; そのモニターに出していたかもしれない画面は閉じる
        (when (mon-frame-listener m) (remove-listener (mon-frame-listener m)))
        (setf (mon-frame-listener m) nil (mon-scene-output m) nil
              (mon-active m) nil (mon-output m) nil
@@ -421,6 +422,7 @@ Chromium 系 (Vivaldi など) の描画がちらつく。レンダラとバッ�
           *windows-tree* (wlr-scene-tree-create *scene*)
           (aref *layer-trees* +tree-top+) (wlr-scene-tree-create *scene*)
           (aref *layer-trees* +tree-overlay+) (wlr-scene-tree-create *scene*))
+    (ensure-ui-tree)                    ; clwwm 自身が描く画面 (ウィンドウ選択など)
     (ensure-lock-tree)                  ; 画面ロック: いちばん上
     (let ((xdg-shell (wlr-xdg-shell-create *display* 3))
           (deco-mgr (wlr-xdg-decoration-manager-v1-create *display*)))

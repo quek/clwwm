@@ -81,7 +81,7 @@ NixOS でセッションとして使う例:
 | `Mod+Tab` / `Mod+Shift+Tab` | フレームの中で、裏のウィンドウを前面に出す (次 / 前) |
 | `Mod+Shift+h` / `Mod+Shift+l` | フレームを狭く / 広く |
 | `Mod+Shift+j` / `Mod+Shift+k` | フレームを高く / 低く |
-| `Mod+l` | ウィンドウの一覧を出して選ぶ (番号か、app-id・タイトルの一部を入力して Enter)。全モニターが対象。選んだウィンドウのフレームを前面に出す |
+| `Mod+l` | ウィンドウの一覧を出して選ぶ。文字を打つと絞り込む (打った文字がこの順に名前かタイトルに現れるもの。`vv` で vivaldi)。↑↓ / Tab で選んで Enter、Esc でやめる。全モニターが対象。選んだウィンドウのフレームを前面に出す |
 | `Mod+Alt+l` | 上と同じ一覧から選んで、フォーカス中のフレームへ持ってくる |
 | `Mod+o` | 分割はそのままで、今のフレームのウィンドウだけを画面いっぱいにする (モノクル) / 戻す |
 | `Mod+Shift+r` | ソースと設定の再読み込み |
@@ -90,9 +90,9 @@ NixOS でセッションとして使う例:
 | `Mod+,` / `Mod+.` | 前 / 次のモニターへ移る (カーソルも移る) |
 | `Mod+Shift+,` / `Mod+Shift+.` | ウィンドウを前 / 次のモニターへ送る |
 | `Mod+p` | 表示するモニターの切り替え: メインのみ → 両方 → サブのみ (`*main-output*` `*second-output*` `*output-mode*`) |
-| `Mod+:` | Lisp の式を評価する小さな入力欄を開く。結果 (標準出力と値、エラー) をその場に表示。US 配列は `Mod+Shift+;`。評価はコンポジタ本体で行うので、REPL と同じく状態を直接触れる (無限ループには注意) |
+| `Mod+:` | Lisp の式を評価する入力欄を開く。Enter で評価して結果 (標準出力と値、エラー) を下に表示し、続けて次の式を打てる。↑↓ で履歴、Tab で関数名・変数名を補完。US 配列は `Mod+Shift+;`。評価はコンポジタ本体で行うので、REPL と同じく状態を直接触れる (無限ループには注意) |
 | `Print` / `Ctrl+Print` / `Alt+Print` | スクリーンショット: 範囲を選ぶ (slurp) / 選択中のモニター / フォーカス中のウィンドウ。`*screenshot-path*` に保存し、クリップボードにも入る (grim / slurp / wl-copy。Nix のパッケージは PATH に足す) |
-| `Mod+Shift+/` (= `Mod+?`) | ショートカット一覧を開く / 閉じる (`bind` の第 3 引数が説明文) |
+| `Mod+Shift+/` (= `Mod+?`) | ショートカット一覧を開く / 閉じる (`bind` の第 3 引数が説明文)。入りきらなければ段組みにする |
 | `Mod+左ドラッグ` / `Mod+右ドラッグ` | 移動 / リサイズ (フローティングになる) |
 
 ## 設定
@@ -129,8 +129,11 @@ Mod を使うキーバインドはコンポジタが先に処理するので、I
 | `src/listener.lisp` | `wl_listener` を Lisp クロージャに結びつける (`container_of` 不要) |
 | `src/wm.lisp` | 状態、フレーム (分割の木)、配置、フォーカス、キーバインド |
 | `src/screenshot.lisp` | `Print` のスクリーンショット (grim / slurp / wl-copy を呼ぶ) |
-| `src/eval.lisp` | `Mod+:` の式評価 (入力欄は浮動ターミナル、タイマーで受け取る) |
-| `src/picker.lisp` | `Mod+l` のウィンドウ選択 (eval.lisp と同じ仕組み) |
+| `src/ui.lisp` | clwwm 自身が描く画面の土台 (Pango/Cairo で描いて wlr_buffer にする、入力を受け取る画面、1 行の入力欄) |
+| `src/picker.lisp` | `Mod+l` のウィンドウ選択 |
+| `src/help.lisp` | `Mod+Shift+/` のショートカット一覧 |
+| `src/prompt.lisp` | `Mod+:` の式の入力欄 |
+| `src/eval.lisp` | 式の評価 (`evaluate-string`)。`*popup-style*` を `:terminal` にしたときの、浮動ターミナル (ghostty) を使う以前の版 |
 | `src/ime.lisp` | text-input-v3 ⇄ input-method-v2 の中継、IME のキーボードグラブ、候補窓 |
 | `src/input.lisp` | seat、キーボード、ポインタ、マウスグラブ、DnD |
 | `src/layer.lisp` | layer-shell、ポップアップ |

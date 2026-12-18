@@ -13,6 +13,8 @@
       ]);
       cLibs = with pkgs; [
         wlroots_0_19 wayland libxkbcommon pixman libinput libdrm mesa libGL
+        # ui.lisp (clwwm 自身が描く画面: ウィンドウ選択など) の文字描画
+        cairo pango glib
       ];
       buildTools = with pkgs; [
         lisp pkg-config gcc wayland-scanner wayland-protocols wlr-protocols
