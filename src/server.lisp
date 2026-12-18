@@ -32,67 +32,6 @@
                     (wlr-output-state-set-mode state mode))))))))
     (or (try t) (try nil))))
 
-;;; ---- レンダラの作り直し
-;;; NVIDIA では、サスペンドから復帰したあと、起動時に作ったアロケータのバッファをカーネルが受け付けなくなることがある
-;;; (nvidia-modeset: "Invalid request parameters, planePitch or rmObjectSizeInBytes, passed during surface registration")。
-;;; そうなると出力をいつまでも有効にできない。出力の有効化に失敗したら (と GPU リセットの lost で)、
-;;; レンダラとアロケータを作り直して、もう一度試す (sway の handle_renderer_lost と同じ手順)。
-;; ffi.lisp は reload されないので、ここで宣言する
-(defwl "wlr_compositor_set_renderer" wlr-compositor-set-renderer :void (c :pointer) (r :pointer))
-(defwl "wlr_allocator_destroy" wlr-allocator-destroy :void (a :pointer))
-(defwl "wlr_renderer_destroy" wlr-renderer-destroy :void (r :pointer))
-(defwl "wl_event_loop_add_idle" wl-event-loop-add-idle :pointer (loop :pointer) (fn :pointer) (data :pointer))
-
-(defvar *compositor* nil "wlr_compositor*")
-(defvar *renderer-lost-listener* nil)
-(defvar *last-renderer-recreate* 0 "最後にレンダラを作り直した時刻 (秒)。作り直しを繰り返さないため")
-(defvar *renderer-recreate-interval* 5 "この秒数以内には、レンダラを作り直さない")
-
-(defun watch-renderer-lost ()
-  (when *renderer-lost-listener* (remove-listener *renderer-lost-listener*))
-  (setf *renderer-lost-listener*
-        (add-listener (sig *renderer* +off-renderer-lost+)
-                      (fn0 (log-line "clwwm: GPU reset (renderer lost)")
-                           ;; レンダラの中から呼ばれるので、そこで壊さないよう、イベントループに戻ってから作り直す
-                           (wl-event-loop-add-idle (wl-display-get-event-loop *display*)
-                                                   (cffi:callback recreate-renderer-idle)
-                                                   (cffi:null-pointer))))))
-
-(defun recreate-renderer (&key force)
-  "レンダラとアロケータを作り直し、全出力をそれで描くようにする。作り直したら T。
-FORCE でなければ、*renderer-recreate-interval* 秒以内の 2 回目はしない。"
-  (let ((now (now-seconds)))
-    (when (or force (> (- now *last-renderer-recreate*) *renderer-recreate-interval*))
-      (setf *last-renderer-recreate* now)
-      (let* ((renderer (wlr-renderer-autocreate *backend*))
-             (allocator (and (not (cffi:null-pointer-p renderer))
-                             (wlr-allocator-autocreate *backend* renderer))))
-        (cond
-          ((or (cffi:null-pointer-p renderer) (null allocator) (cffi:null-pointer-p allocator))
-           (log-line "clwwm: re-creating the renderer failed")
-           (when (and allocator (cffi:null-pointer-p allocator)) (wlr-renderer-destroy renderer))
-           nil)
-          (t
-           (let ((old-renderer *renderer*) (old-allocator *allocator*))
-             (when *renderer-lost-listener*
-               (remove-listener *renderer-lost-listener*)
-               (setf *renderer-lost-listener* nil))
-             (setf *renderer* renderer *allocator* allocator)
-             (when *compositor* (wlr-compositor-set-renderer *compositor* renderer))
-             (dolist (m *all-monitors*)
-               (when (mon-output m)
-                 (wlr-output-init-render (mon-output m) allocator renderer)))
-             (wlr-allocator-destroy old-allocator)
-             (wlr-renderer-destroy old-renderer)
-             (watch-renderer-lost)
-             (log-line "clwwm: renderer re-created")
-             t)))))))
-
-(cffi:defcallback recreate-renderer-idle :void ((data :pointer))
-  (declare (ignore data))
-  (handler-case (recreate-renderer :force t)
-    (error (e) (format *error-output* "~&clwwm: re-creating the renderer: ~a~%" e))))
-
 (defun disable-output (output)
   (commit-output-state output (lambda (state) (wlr-output-state-set-enabled state nil))))
 
@@ -112,11 +51,7 @@ FORCE でなければ、*renderer-recreate-interval* 秒以内の 2 回目はし
   (let ((output (mon-output m)))
     (cond
       ((mon-active m) t)
-      ((not (or (enable-output output)
-                ;; サスペンド復帰後など、アロケータのバッファが通らなくなっていることがある
-                (and (recreate-renderer)
-                     (progn (log-line "clwwm: output ~a: retrying with a new renderer" (mon-name m))
-                            (enable-output output)))))
+      ((not (enable-output output))
        (log-line "clwwm: output ~a: failed to enable (modeset commit rejected)" (mon-name m))
        nil)
       (t
@@ -415,8 +350,7 @@ Chromium 系 (Vivaldi など) の描画がちらつく。レンダラとバッ�
           *output-layout* (wlr-output-layout-create *display*)
           *scene-layout* (wlr-scene-attach-output-layout *scene* *output-layout*))
     (enable-explicit-sync)
-    (setf *compositor* (wlr-compositor-create *display* 6 *renderer*))
-    (watch-renderer-lost)
+    (wlr-compositor-create *display* 6 *renderer*)
     (wlr-subcompositor-create *display*)
     (wlr-data-device-manager-create *display*)
     (wlr-primary-selection-v1-device-manager-create *display*)
