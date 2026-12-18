@@ -39,6 +39,7 @@
      (:file "screenshot")
      (:file "input")
      (:file "layer")
+     (:file "lock")
      (:file "server")
      (:file "repl")
      (:file "toplevel")))))

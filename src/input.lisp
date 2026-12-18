@@ -147,7 +147,9 @@ init.lisp で (setf *numlock* nil) にすれば off のまま。")
       ((= state +state-pressed+)
        (let* ((mods (wlr-keyboard-get-modifiers kb))
               (sym (key-base-keysym kb (+ keycode 8))))
-         (when (or (handle-vt-switch mods sym) (dispatch-binding mods sym))
+         ;; ロック中はキーバインドを効かせない (VT 切り替えだけは残す)
+         (when (or (handle-vt-switch mods sym)
+                   (and (not (locked-p)) (dispatch-binding mods sym)))
            (setf handled t)
            (pushnew keycode *swallowed-keys*))))
       (t
@@ -206,7 +208,7 @@ init.lisp で (setf *numlock* nil) にすれば off のまま。")
        (cffi:pointer-eq client (cffi:mem-ref *seat* :pointer +off-seat-focused-client+))))
 
 (defun begin-grab (w mode)
-  (when (and w (win-mapped w) (visible-p w) (not (win-fullscreen w)))
+  (when (and w (not (locked-p)) (win-mapped w) (visible-p w) (not (win-fullscreen w)))
     (multiple-value-bind (cx cy) (cursor-pos)
       (unless (win-floating w) (set-floating w t))
       (setf *grab* (make-grab :mode mode :win w
@@ -298,6 +300,9 @@ init.lisp で (setf *numlock* nil) にすれば off のまま。")
   "カーソル (CX, CY) の下の surface へ、ポインタの enter / motion を送る (キーボードフォーカスは動かさない)。
 (values w surface) を返す。"
   (multiple-value-bind (w surface sx sy) (desktop-at cx cy)
+    ;; ロック中はロック surface にだけ送る (ほかの層は隠してあるので、念のため)
+    (when (and surface (locked-p) (not (lock-surface-p surface)))
+      (setf w nil surface nil))
     (cond
       ((null surface)
        (deactivate-constraint)
@@ -313,6 +318,14 @@ init.lisp で (setf *numlock* nil) にすれば off のまま。")
 
   (update-drag-icon)
   (multiple-value-bind (cx cy) (cursor-pos)
+    (when (locked-p)
+      ;; ロック中: カーソルのあるモニターのロック surface にキーボードも渡す
+      (let ((m (monitor-at cx cy)))
+        (when (and m (not (eq m *selmon*)))
+          (setf *selmon* m)
+          (sync-keyboard-focus)))
+      (update-pointer-focus cx cy time)
+      (return-from process-cursor-motion))
     (case (and *grab* (grab-mode *grab*))
       (:move
        (let ((w (grab-win *grab*)))
@@ -344,6 +357,8 @@ init.lisp で (setf *numlock* nil) にすれば off のまま。")
        (if *grab*
            (end-grab)
            (wlr-seat-pointer-notify-button *seat* time button state)))
+      ((locked-p)
+       (wlr-seat-pointer-notify-button *seat* time button state))
       (t
        (multiple-value-bind (cx cy) (cursor-pos)
         (multiple-value-bind (w surface) (desktop-at cx cy)

@@ -84,6 +84,14 @@ ACTIVE は画面に使っている (レイアウトに入っている) とき T�
 (defun ls-tree (ls) (cffi:mem-ref (ls-scene ls) :pointer +off-scene-lsurf-tree+))
 (defvar *layer-focus* nil "キーボードフォーカスを占有している layer surface (あれば)")
 
+;; 画面ロック (ext-session-lock-v1)。処理は lock.lisp
+(defvar *lock-state* nil "NIL (ロックしていない) / :locked。ロッククライアントが落ちても :locked のまま。")
+(defvar *lock* nil "生きているロッククライアントの wlr_session_lock_v1* (なければ NIL)")
+(defvar *lock-sent* nil "*lock* に locked を送ったか")
+(defvar *lock-surfaces* '() "ロック surface (lock-surf) のリスト")
+(defvar *lock-tree* nil "最前面の scene tree。ロック中だけ表示する")
+(defvar *lock-rect* nil "*lock-tree* の中の、全出力を覆う目隠しの矩形")
+
 (defun node-coords (node)
   "scene node の layout 座標 (values x y)。"
   (cffi:with-foreign-objects ((x :int) (y :int))
@@ -388,8 +396,10 @@ W がフレームの裏にいれば、そのフレームの前面に出す。"
          (cffi:inc-pointer kb +off-keyboard-modifiers+)))))
 
 (defun sync-keyboard-focus ()
-  "キーボードの持ち主を決めて seat に反映する: 占有 layer surface > フォーカス中のウィンドウ > なし。"
-  (let ((surface (cond (*layer-focus*
+  "キーボードの持ち主を決めて seat に反映する: 占有 layer surface > フォーカス中のウィンドウ > なし。
+ロック中はロック surface だけ (なければなし)。"
+  (let ((surface (cond ((locked-p) (lock-focus-surface))
+                       (*layer-focus*
                         (cffi:mem-ref (ls-surface *layer-focus*) :pointer +off-lsurf-surface+))
                        ((focused-or-nil) (win-surface *focused*)))))
     (if surface

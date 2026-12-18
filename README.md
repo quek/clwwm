@@ -12,7 +12,7 @@ Common Lisp (SBCL) で書いた Wayland コンポジタ / ウィンドウマネ�
 - Swank REPL (既定 `127.0.0.1:4005`)。評価はコンポジタのメインスレッド上で行われる
 - プロトコル: xdg-shell、xdg-decoration (サーバ側)、layer-shell (waybar / fuzzel / swaybg 等)、
   xdg-output、primary-selection、data-control (wl-clipboard)、wp-cursor-shape、viewporter、
-  single-pixel-buffer、screencopy (grim)、virtual keyboard / pointer (wtype / wlrctl)、DnD、
+  single-pixel-buffer、screencopy (grim)、ext-session-lock (Noctalia / swaylock などの画面ロック。ロッククライアントが落ちてもロックしたまま、REPL の `(force-unlock)` で解ける)、virtual keyboard / pointer (wtype / wlrctl)、DnD、
   text-input-v3 / input-method-v2 (fcitx5 などによる日本語入力。[後述](#日本語入力))
 - ネスト実行 (開発用) と実機 (DRM/libinput、`Ctrl+Alt+F1..F12` で VT 切替)
 

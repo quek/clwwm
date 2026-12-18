@@ -383,11 +383,13 @@ Chromium 系 (Vivaldi など) の描画がちらつく。レンダラとバッ�
           *windows-tree* (wlr-scene-tree-create *scene*)
           (aref *layer-trees* +tree-top+) (wlr-scene-tree-create *scene*)
           (aref *layer-trees* +tree-overlay+) (wlr-scene-tree-create *scene*))
+    (ensure-lock-tree)                  ; 画面ロック: いちばん上
     (let ((xdg-shell (wlr-xdg-shell-create *display* 3))
           (deco-mgr (wlr-xdg-decoration-manager-v1-create *display*)))
       (setf *seat* (wlr-seat-create *display* "seat0"))
       (setup-cursor)
       (setup-pointer-constraints)
+      (setup-session-lock)
       (add-listener (sig *backend* +off-backend-new-output+) #'handle-new-output)
       (add-listener (sig *backend* +off-backend-new-input+) #'handle-new-input)
       (add-listener (sig xdg-shell +off-xdg-shell-new-toplevel+) #'handle-new-toplevel)

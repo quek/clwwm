@@ -49,7 +49,8 @@
   "全モニターの layer surface を配置し、モニターごとの usable box を更新して再配置する。"
   (dolist (m *monitors*)
     (setf (mon-usable m) (arrange-output-layers m)))
-  (arrange))
+  (arrange)
+  (arrange-lock))
 
 (defun focus-layer (ls)
   (setf *layer-focus* ls)

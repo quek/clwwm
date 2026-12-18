@@ -12,7 +12,7 @@
          "wlr/types/wlr_pointer.h" "wlr/types/wlr_input_device.h"
          "wlr/types/wlr_xcursor_manager.h" "wlr/types/wlr_linux_drm_syncobj_v1.h" "wlr/types/wlr_pointer_constraints_v1.h" "wlr/types/wlr_xdg_activation_v1.h" "wlr/types/wlr_relative_pointer_v1.h" "wlr/types/wlr_xdg_decoration_v1.h"
          "wlr/types/wlr_cursor_shape_v1.h" "wlr/types/wlr_layer_shell_v1.h" "wlr/types/wlr_virtual_keyboard_v1.h" "wlr/types/wlr_virtual_pointer_v1.h"
-         "wlr/types/wlr_text_input_v3.h" "wlr/types/wlr_input_method_v2.h"
+         "wlr/types/wlr_text_input_v3.h" "wlr/types/wlr_input_method_v2.h" "wlr/types/wlr_session_lock_v1.h"
          "wlr/util/box.h" "wlr/util/log.h")
 
 (define "CLWWM_SIZEOF_WL_LISTENER" "sizeof(struct wl_listener)")
@@ -359,3 +359,17 @@
 (constant (+off-activation-request-activate+ "CLWWM_OFF_ACTIVATION_REQUEST_ACTIVATE"))
 (define "CLWWM_OFF_ACTIVATE_EVENT_SURFACE" "offsetof(struct wlr_xdg_activation_v1_request_activate_event, surface)")
 (constant (+off-activate-event-surface+ "CLWWM_OFF_ACTIVATE_EVENT_SURFACE"))
+(define "CLWWM_OFF_SESSION_LOCK_MANAGER_NEW_LOCK" "offsetof(struct wlr_session_lock_manager_v1, events.new_lock)")
+(constant (+off-session-lock-manager-new-lock+ "CLWWM_OFF_SESSION_LOCK_MANAGER_NEW_LOCK"))
+(define "CLWWM_OFF_SESSION_LOCK_NEW_SURFACE" "offsetof(struct wlr_session_lock_v1, events.new_surface)")
+(constant (+off-session-lock-new-surface+ "CLWWM_OFF_SESSION_LOCK_NEW_SURFACE"))
+(define "CLWWM_OFF_SESSION_LOCK_UNLOCK" "offsetof(struct wlr_session_lock_v1, events.unlock)")
+(constant (+off-session-lock-unlock+ "CLWWM_OFF_SESSION_LOCK_UNLOCK"))
+(define "CLWWM_OFF_SESSION_LOCK_DESTROY" "offsetof(struct wlr_session_lock_v1, events.destroy)")
+(constant (+off-session-lock-destroy+ "CLWWM_OFF_SESSION_LOCK_DESTROY"))
+(define "CLWWM_OFF_LOCK_SURFACE_OUTPUT" "offsetof(struct wlr_session_lock_surface_v1, output)")
+(constant (+off-lock-surface-output+ "CLWWM_OFF_LOCK_SURFACE_OUTPUT"))
+(define "CLWWM_OFF_LOCK_SURFACE_SURFACE" "offsetof(struct wlr_session_lock_surface_v1, surface)")
+(constant (+off-lock-surface-surface+ "CLWWM_OFF_LOCK_SURFACE_SURFACE"))
+(define "CLWWM_OFF_LOCK_SURFACE_DESTROY" "offsetof(struct wlr_session_lock_surface_v1, events.destroy)")
+(constant (+off-lock-surface-destroy+ "CLWWM_OFF_LOCK_SURFACE_DESTROY"))
