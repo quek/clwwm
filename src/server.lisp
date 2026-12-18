@@ -131,6 +131,28 @@
 (defun cycle-output-mode ()
   (set-output-mode (case *output-mode* (:main :both) (:both :second) (:second :main) (t :second))))
 
+;; 出力の接続 (起動時、サスペンド復帰時、VT 復帰時) は、wlroots が全コネクタを走査して 1 つずつ通知してくる。
+;; 1 つ届くたびに出力モードを適用すると、まだ揃っていないうちに「使わないモニター」を一度点けてすぐ消すことになる
+;; (例: :second で DP-2 が先に届くと、DP-2 を点け、DP-3 が届いたところで消す)。
+;; NVIDIA では、復帰直後のこのモード設定の繰り返しでドライバがおかしくなり、2 回目の復帰で画面が戻らなくなった。
+;; そこで、通知が出揃ってから (イベントループが空いたときに) 1 回だけ適用する。
+;; ffi.lisp は reload されないので、ここで宣言する
+(defwl "wl_event_loop_add_idle" wl-event-loop-add-idle :pointer (loop :pointer) (fn :pointer) (data :pointer))
+
+(defvar *output-mode-pending* nil "出力モードの適用を予約済みか")
+
+(cffi:defcallback apply-output-mode-idle :void ((data :pointer))
+  (declare (ignore data))
+  (setf *output-mode-pending* nil)
+  (handler-case (apply-output-mode)
+    (error (e) (format *error-output* "~&clwwm: applying the output mode: ~a~%" e))))
+
+(defun schedule-apply-output-mode ()
+  (unless *output-mode-pending*
+    (setf *output-mode-pending* t)
+    (wl-event-loop-add-idle (wl-display-get-event-loop *display*) (cffi:callback apply-output-mode-idle)
+                            (cffi:null-pointer))))
+
 (defun handle-new-output (output)
   (unless (wlr-output-init-render output *allocator* *renderer*)
     (log-line "clwwm: output ~a: failed to initialize rendering" (output-name output))
@@ -156,7 +178,7 @@
        (refresh-monitors)
        (destroy-layer-surfaces-on output)
        (arrange-layers)))
-    (apply-output-mode)))
+    (schedule-apply-output-mode)))
 
 ;;; ---------------------------------------------------------------- toplevel
 (defun make-borders (container)
