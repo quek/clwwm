@@ -3,6 +3,7 @@
 ;;;; Enter で評価して結果を下に出す。入力欄は開いたままなので、続けて次の式を打てる。
 ;;;; 空のまま Enter、Esc、Mod を押しながらのキーで閉じる。
 ;;;; ↑↓ (Ctrl+p / Ctrl+n) で前に打った式、Tab で clwwm の関数名・変数名を補完する。
+;;;; 入力欄の中は ← → などで動ける (ui-line-edit)。
 ;;;; 評価は evaluate-string (eval.lisp) で、コンポジタ本体のスレッドで行う。
 ;;;; *popup-style* が :terminal なら以前の版 (show-eval-prompt-terminal: ghostty に入力欄を出す)。
 (in-package #:clwwm)
@@ -11,7 +12,7 @@
 (defvar *eval-max-lines* 15 "結果を見せる最大の行数 (超えた分は … にする)")
 (defvar *eval-max-candidates* 200 "補完の候補を見せる最大の数")
 
-(defvar *ev-query* "" "入力中の式")
+(defvar *ev-line* (make-ui-line) "入力欄 (入力中の式)")
 (defvar *ev-output* nil "下に出すもの: (見出し 本文 色)。見出しは NIL でもよい。色は :normal / :error / :dim")
 (defvar *ev-history* '() "評価した式 (新しい順)。clwwm を止めるまで残る")
 (defvar *ev-history-pos* nil "履歴をたどっている位置 (NIL なら入力中)")
@@ -40,7 +41,7 @@
                (+ body-y (ui-text-block-height body inner *eval-max-lines*) pad)
                (+ pad lh pad))
            (lambda (cr)
-             (ui-draw-input cr "eval: " *ev-query* pad pad inner)
+             (ui-draw-input cr "eval: " *ev-line* pad pad inner)
              (when *ev-output*
                (ui-fill-rect cr pad (+ pad lh 8) inner 1 *ui-dim-color*)
                (when label
@@ -49,12 +50,13 @@
 
 (defun ev-submit ()
   "入力中の式を評価して、結果を出す。空なら閉じる。"
-  (let ((text (string-trim " " *ev-query*)))
+  (let ((text (string-trim " " (line-text *ev-line*))))
     (cond
       ((string= text "") (ui-modal-close))
       (t
        (unless (equal text (first *ev-history*)) (push text *ev-history*))
-       (setf *ev-query* "" *ev-history-pos* nil)
+       (line-set *ev-line* "")
+       (setf *ev-history-pos* nil)
        (multiple-value-bind (result error-p) (evaluate-string text)
          ;; 評価した式がほかの画面を開いた (この入力欄は閉じられた) なら、結果は出さない
          (when (ui-modal-is 'eval)
@@ -64,10 +66,12 @@
 (defun ev-history-move (d)
   "履歴を D (1 なら古いほう、-1 なら新しいほう) へたどる。"
   (when (and (null *ev-history-pos*) (plusp d))
-    (setf *ev-draft* *ev-query*))
+    (setf *ev-draft* (line-text *ev-line*)))
   (let ((pos (+ (or *ev-history-pos* -1) d)))
-    (cond ((< pos 0) (setf *ev-history-pos* nil *ev-query* *ev-draft*))
-          ((< pos (length *ev-history*)) (setf *ev-history-pos* pos *ev-query* (nth pos *ev-history*)))))
+    (cond ((< pos 0) (setf *ev-history-pos* nil) (line-set *ev-line* *ev-draft*))
+          ((< pos (length *ev-history*))
+           (setf *ev-history-pos* pos)
+           (line-set *ev-line* (nth pos *ev-history*)))))
   (ev-render))
 
 ;;; ---- 補完
@@ -86,16 +90,20 @@
   (reduce (lambda (a b) (subseq a 0 (or (mismatch a b) (length a)))) strings))
 
 (defun ev-complete ()
-  "入力の末尾の名前を補完する。候補が 1 つならそれに、複数なら共通の部分まで延ばして候補を出す。"
-  (let* ((start (1+ (or (position-if (lambda (c) (find c " ()'`,#\"")) *ev-query* :from-end t) -1)))
-         (prefix (subseq *ev-query* start)))
+  "カーソルの前の名前を補完する。候補が 1 つならそれに、複数なら共通の部分まで延ばして候補を出す。"
+  (let* ((text (line-text *ev-line*))
+         (point (line-point *ev-line*))
+         (start (1+ (or (position-if (lambda (c) (find c " ()'`,#\"")) text :from-end t :end point) -1)))
+         (prefix (subseq text start point)))
     (when (and (plusp (length prefix)) (not (find #\: prefix)))
       (let ((cands (symbol-completions prefix)))
         (cond ((null cands)
                (setf *ev-output* (list nil "(候補なし)" :dim)))
               (t
-               (setf *ev-query* (concatenate 'string (subseq *ev-query* 0 start) (common-prefix cands))
-                     *ev-history-pos* nil)
+               (let ((common (common-prefix cands)))
+                 (line-set *ev-line* (concatenate 'string (subseq text 0 start) common (subseq text point))
+                           (+ start (length common))))
+               (setf *ev-history-pos* nil)
                (when (rest cands)
                  (setf *ev-output*
                        (list (format nil "候補 ~d 個" (length cands))
@@ -114,10 +122,9 @@
       ((key-is sym "Tab") (ev-complete))
       ((or (key-is sym "Up") (and ctrl (key-is sym "p"))) (ev-history-move 1))
       ((or (key-is sym "Down") (and ctrl (key-is sym "n"))) (ev-history-move -1))
-      (t (let ((line (ui-line-edit *ev-query* sym ctrl (key-text kb keycode))))
-           (when line
-             (setf *ev-query* line *ev-history-pos* nil)
-             (ev-render)))))))
+      (t (case (ui-line-edit *ev-line* sym mods (key-text kb keycode))
+           (:edit (setf *ev-history-pos* nil) (ev-render))
+           (:move (ev-render)))))))
 
 (defun ev-handle-button (x y)
   "入力欄の外をクリックしたら閉じる。"
@@ -126,7 +133,8 @@
 
 (defun ev-teardown ()
   "閉じるときの後片付け。"
-  (setf *ev-query* "" *ev-output* nil *ev-history-pos* nil))
+  (line-set *ev-line* "")
+  (setf *ev-output* nil *ev-history-pos* nil))
 
 (defun show-eval-prompt ()
   "Lisp の式の入力欄を出す。すでに出していれば閉じる。"

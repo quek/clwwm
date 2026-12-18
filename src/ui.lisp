@@ -271,6 +271,15 @@ WIDTH があれば、はみ出す分を … にする。HITS (文字の位置の
        (point-in-rect-p x y (panel-x panel) (panel-y panel) (panel-w panel) (panel-h panel))))
 
 ;;; ---------------------------------------------------------------- 画面の部品
+(defstruct (ui-line (:conc-name line-))
+  "入力中の文字列と、カーソルの位置 (文字の番号。0 なら先頭)。"
+  (text "") (point 0))
+
+(defun line-set (line text &optional (point (length text)))
+  "LINE の中身を TEXT にする (カーソルは既定で末尾)。"
+  (setf (line-text line) text (line-point line) point)
+  line)
+
 (defvar *ui-screen-margin* 80 "パネルの幅を、モニターの幅からこれだけ引いた幅までに抑える")
 
 (defun ui-panel-width (preferred mw)
@@ -310,11 +319,18 @@ VALIGN が :upper なら上から 1/5 の位置、:center なら縦も中央。"
                    (if (<= (ui-text-size (subseq text mid)) width) (setf hi mid) (setf lo mid))))
         (subseq text hi))))
 
-(defun ui-draw-input (cr label text x y width)
-  "入力欄: 薄い色の LABEL、入力中の TEXT (長ければ末尾)、カーソル。"
-  (let* ((lw (ui-text cr label x y :color *ui-dim-color*))
-         (tw (ui-text cr (visible-tail text (- width lw 6)) (+ x lw) y)))
-    (ui-fill-rect cr (+ x lw tw 1) y 2 (ui-line-height) *ui-text-color*)))
+(defun ui-draw-input (cr label line x y width)
+  "入力欄: 薄い色の LABEL、入力中の LINE (ui-line)、カーソル。
+カーソルより前が入りきらなければ前を削り、後ろが入りきらなければ … にする。"
+  (let* ((text (line-text line))
+         (point (line-point line))
+         (lw (ui-text cr label x y :color *ui-dim-color*))
+         (room (- width lw 4))
+         (bw (ui-text cr (visible-tail (subseq text 0 point) room) (+ x lw) y))
+         (cx (+ x lw bw)))
+    (when (< point (length text))
+      (ui-text cr (subseq text point) (+ cx 1) y :width (max 1 (- room bw 1))))
+    (ui-fill-rect cr cx y 2 (ui-line-height) *ui-text-color*)))
 
 ;;; ---------------------------------------------------------------- 入力を受け取る画面
 ;;; 一度に 1 つだけ。出している間は、キーとクリックはすべてそれが受け取る (input.lisp)。
@@ -388,17 +404,62 @@ ON-CLOSE は閉じるときの後片付け (なくてもよい)。PANEL は閉�
       (key-is sym "Escape")
       (and ctrl (key-is sym "g" "bracketleft"))))
 
-(defun delete-last-word (s)
-  (let* ((end (or (position #\Space s :from-end t :test-not #'char=) -1))
-         (start (or (position #\Space s :from-end t :end (1+ end)) -1)))
-    (subseq s 0 (1+ start))))
+;;; ---------------------------------------------------------------- 1 行の入力欄
+(defun word-char-p (c) (alphanumericp c))
 
-(defun ui-line-edit (line sym ctrl text)
-  "1 行の入力欄でのキー。LINE を変えたなら新しい文字列、関係ないキーなら NIL。
-BackSpace で 1 文字、Ctrl+w で 1 語、Ctrl+u で全部を消す。TEXT はキーが打つ文字。"
-  (cond ((= sym (keysym "BackSpace")) (subseq line 0 (max 0 (1- (length line)))))
-        ((and ctrl (= sym (keysym "u"))) "")
-        ((and ctrl (= sym (keysym "w"))) (delete-last-word line))
-        (ctrl nil)
+(defun backward-word-pos (s p)
+  "P から前へ、語の先頭まで (Emacs の M-b)。"
+  (loop while (and (> p 0) (not (word-char-p (char s (1- p))))) do (decf p))
+  (loop while (and (> p 0) (word-char-p (char s (1- p)))) do (decf p))
+  p)
+
+(defun forward-word-pos (s p)
+  "P から後ろへ、次の語の先頭まで (いまの語と、その後ろの区切りを越える)。"
+  (let ((n (length s)))
+    (loop while (and (< p n) (word-char-p (char s p))) do (incf p))
+    (loop while (and (< p n) (not (word-char-p (char s p)))) do (incf p))
+    p))
+
+(defun backward-space-word-pos (s p)
+  "P から前へ、空白で区切った語の先頭まで (シェルの Ctrl+w)。"
+  (loop while (and (> p 0) (char= (char s (1- p)) #\Space)) do (decf p))
+  (loop while (and (> p 0) (char/= (char s (1- p)) #\Space)) do (decf p))
+  p)
+
+(defun ui-line-edit (line sym mods text)
+  "1 行の入力欄でのキー (Emacs / シェル風)。文字列を変えたら :edit、カーソルだけなら :move、
+関係ないキーなら NIL を返す。TEXT はキーが打つ文字。
+  ← → / Ctrl+b Ctrl+f      1 文字動く
+  Ctrl+← / Alt+b  前の語の先頭へ       Ctrl+→ / Alt+f  次の語の先頭へ
+  Home End / Ctrl+a Ctrl+e  先頭 / 末尾へ
+  BackSpace / Delete Ctrl+d 前 / 後ろの 1 文字を消す
+  Alt+BackSpace  前の語の先頭まで消す   Alt+d  次の語の先頭まで消す
+  Ctrl+w  前の (空白で区切った) 1 語を消す      Ctrl+u / Ctrl+k  カーソルより前 / 後ろを全部消す"
+  (let* ((s (line-text line)) (p (line-point line)) (n (length s))
+         (ctrl (logtest mods +mod-ctrl+)) (alt (logtest mods +mod-alt+)))
+    (flet ((move (np) (setf (line-point line) (max 0 (min n np))) :move)
+           (edit (from to &optional (insert ""))
+             ;; FROM から TO までを INSERT に置き換えて、カーソルを入れた文字の後ろへ
+             (let ((from (max 0 (min n from))) (to (max 0 (min n to))))
+               (if (and (= from to) (string= insert ""))
+                   (progn (setf (line-point line) from) :move)
+                   (progn (line-set line (concatenate 'string (subseq s 0 from) insert (subseq s to))
+                                    (+ from (length insert)))
+                          :edit)))))
+      (cond
+        ((or (and (or ctrl alt) (key-is sym "Left")) (and alt (key-is sym "b"))) (move (backward-word-pos s p)))
+        ((or (and (or ctrl alt) (key-is sym "Right")) (and alt (key-is sym "f"))) (move (forward-word-pos s p)))
+        ((or (key-is sym "Left") (and ctrl (key-is sym "b"))) (move (1- p)))
+        ((or (key-is sym "Right") (and ctrl (key-is sym "f"))) (move (1+ p)))
+        ((or (key-is sym "Home") (and ctrl (key-is sym "a"))) (move 0))
+        ((or (key-is sym "End") (and ctrl (key-is sym "e"))) (move n))
+        ((and alt (key-is sym "BackSpace")) (edit (backward-word-pos s p) p))
+        ((key-is sym "BackSpace") (edit (1- p) p))
+        ((and alt (key-is sym "d")) (edit p (forward-word-pos s p)))
+        ((or (key-is sym "Delete") (and ctrl (key-is sym "d"))) (edit p (1+ p)))
+        ((and ctrl (key-is sym "w")) (edit (backward-space-word-pos s p) p))
+        ((and ctrl (key-is sym "u")) (edit 0 p))
+        ((and ctrl (key-is sym "k")) (edit p n))
+        ((or ctrl alt) nil)
         (t (let ((text (remove-if-not (lambda (c) (or (graphic-char-p c) (char= c #\Space))) text)))
-             (and (plusp (length text)) (concatenate 'string line text))))))
+             (and (plusp (length text)) (edit p p text))))))))

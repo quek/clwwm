@@ -108,8 +108,8 @@ NAME は一覧に出す名前 (app-id を短くしたもの)。"
     (values best best-span)))
 
 (defvar *pk-items* '() "開いたときの候補 (直近に使った順)")
-(defvar *pk-query* "" "入力中の文字列")
-(defvar *pk-matches* #() "*pk-query* で絞り込んだ候補 (vector)")
+(defvar *pk-line* (make-ui-line) "入力欄 (絞り込む文字列)")
+(defvar *pk-matches* #() "*pk-line* の文字列で絞り込んだ候補 (vector)")
 (defvar *pk-selected* 0 "*pk-matches* の中で選んでいる位置")
 (defvar *pk-top* 0 "見えている先頭の位置 (スクロール)")
 (defvar *pk-panel* (make-ui-panel))
@@ -131,9 +131,9 @@ NAME は一覧に出す名前 (app-id を短くしたもの)。"
                 (t (return nil))))))))
 
 (defun pk-filter ()
-  "*pk-query* で候補を絞り込む。空白で区切った語ごとに、その文字がこの順に名前かタイトルに現れるものだけを残す
+  "入力した文字列で候補を絞り込む。空白で区切った語ごとに、その文字がこの順に名前かタイトルに現れるものだけを残す
 (vv で vivaldi、sty で ghostty)。よく一致するものほど上、同じなら直近に使った順。"
-  (let* ((terms (remove "" (uiop:split-string *pk-query* :separator " ") :test #'string=))
+  (let* ((terms (remove "" (uiop:split-string (line-text *pk-line*) :separator " ") :test #'string=))
          (matches (loop for item in *pk-items*
                         for m = (and (member (item-win item) *windows*) (pk-match-item item terms))
                         when m collect m)))
@@ -157,7 +157,7 @@ NAME は一覧に出す名前 (app-id を短くしたもの)。"
   "入力欄 (右端に件数) と区切り線。"
   (let ((pad +pk-pad+)
         (count (format nil "~d / ~d" (length *pk-matches*) (length *pk-items*))))
-    (ui-draw-input cr (if *picker-pull* "持ってくる: " "ウィンドウ: ") *pk-query* pad (+ pad 4)
+    (ui-draw-input cr (if *picker-pull* "持ってくる: " "ウィンドウ: ") *pk-line* pad (+ pad 4)
                    (- width (* 2 pad) (ui-text-size count) 16))
     (ui-text cr count (- width pad) (+ pad 4) :right t :color *ui-dim-color*)
     (ui-fill-rect cr pad (+ pad (pk-row-h) 3) (- width (* 2 pad)) 1 *ui-dim-color*)))
@@ -195,7 +195,8 @@ NAME は一覧に出す名前 (app-id を短くしたもの)。"
 
 (defun pk-teardown ()
   "閉じるときの後片付け。"
-  (setf *pk-items* '() *pk-matches* #() *pk-query* ""))
+  (setf *pk-items* '() *pk-matches* #())
+  (line-set *pk-line* ""))
 
 (defun picker-choose (index)
   "候補 INDEX のウィンドウを選んで閉じる。"
@@ -205,12 +206,12 @@ NAME は一覧に出す名前 (app-id を短くしたもの)。"
     (when (and item (member (item-win item) *windows*))
       (if pull (pull-window (item-win item)) (focus-and-show (item-win item))))))
 
-(defun picker-update (&key (query *pk-query*) (selected *pk-selected*))
-  (let ((changed (string/= query *pk-query*)))
-    (setf *pk-query* query *pk-selected* selected)
-    (when changed (pk-filter) (setf *pk-selected* 0 *pk-top* 0))
-    (pk-clamp-selection)
-    (pk-render)))
+(defun picker-update (&key (selected *pk-selected*) refilter)
+  "選択を SELECTED にして描き直す。REFILTER なら絞り込み直して先頭を選ぶ。"
+  (setf *pk-selected* selected)
+  (when refilter (pk-filter) (setf *pk-selected* 0 *pk-top* 0))
+  (pk-clamp-selection)
+  (pk-render))
 
 (defun pk-start ()
   "一覧を作って出す。先頭は今フォーカスしているウィンドウなので、2 番目 (直前に使ったもの) を選んでおく。"
@@ -254,8 +255,9 @@ NAME は一覧に出す名前 (app-id を短くしたもの)。"
         ((key-is sym "Page_Up") (picker-update :selected (max 0 (- *pk-selected* *picker-max-rows*))))
         ((key-is sym "Page_Down")
          (picker-update :selected (min (max 0 (1- n)) (+ *pk-selected* *picker-max-rows*))))
-        (t (let ((line (ui-line-edit *pk-query* sym ctrl (key-text kb keycode))))
-             (when line (picker-update :query line))))))))
+        (t (case (ui-line-edit *pk-line* sym mods (key-text kb keycode))
+             (:edit (picker-update :refilter t))
+             (:move (pk-render))))))))
 
 (defun picker-handle-button (cx cy)
   "一覧を出している間のクリック。候補の上ならそれを選び、一覧の外なら閉じる。"

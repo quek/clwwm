@@ -157,6 +157,49 @@ init.lisp で (setf *numlock* nil) にすれば off のまま。")
     (wlr-session-change-vt *session* (1+ (- sym #xffbe)))
     t))
 
+;;; clwwm 自身の画面 (ui-modal) を出している間のキーリピート。
+;;; アプリへのキーリピートはアプリ側がする (wl_keyboard の repeat_info) が、
+;;; clwwm 自身の画面に渡したキーは clwwm が繰り返す。
+(defvar *ui-repeat* nil "長押し中のキー: (kb keycode modal)")
+(defvar *ui-repeat-timer* nil)
+
+(defun ui-repeat-stop ()
+  (setf *ui-repeat* nil)
+  (when *ui-repeat-timer* (wl-event-source-timer-update *ui-repeat-timer* 0)))
+
+(cffi:defcallback ui-repeat-tick :int ((data :pointer))
+  (declare (ignore data))
+  (handler-case
+      (destructuring-bind (&optional kb keycode modal) *ui-repeat*
+        ;; 画面が閉じた (別の画面になった)、キーボードが外れたなら、やめる
+        (if (and kb (eq *ui-modal* modal) (member kb *keyboards* :test #'cffi:pointer-eq))
+            (progn
+              (ui-modal-handle-key kb keycode (wlr-keyboard-get-modifiers kb))
+              (if (eq *ui-modal* modal)
+                  (ui-repeat-arm (max 1 (floor 1000 *repeat-rate*)))
+                  (setf *ui-repeat* nil)))
+            (setf *ui-repeat* nil)))
+    (error (e)
+      (setf *ui-repeat* nil)
+      (log-line "clwwm: key repeat: ~a" e)))
+  0)
+
+(defun ui-repeat-arm (ms)
+  (unless *ui-repeat-timer*
+    (setf *ui-repeat-timer* (wl-event-loop-add-timer (wl-display-get-event-loop *display*)
+                                                     (cffi:callback ui-repeat-tick) (cffi:null-pointer))))
+  (wl-event-source-timer-update *ui-repeat-timer* ms))
+
+(defun ui-modal-key-press (kb keycode mods)
+  "clwwm 自身の画面にキーを渡し、画面が開いたままなら長押しで繰り返す (修飾キーだけは除く)。T を返す。"
+  (ui-repeat-stop)
+  (ui-modal-handle-key kb keycode mods)
+  (when (and *ui-modal* (plusp *repeat-rate*)
+             (not (modifier-keysym-p (key-sym kb keycode))))
+    (setf *ui-repeat* (list kb keycode *ui-modal*))
+    (ui-repeat-arm *repeat-delay*))
+  t)
+
 (defun handle-key (kb event)
   (let* ((time (cffi:mem-ref event :uint32 +off-key-event-time+))
          (keycode (cffi:mem-ref event :uint32 +off-key-event-keycode+))
@@ -171,11 +214,12 @@ init.lisp で (setf *numlock* nil) にすれば off のまま。")
                    (and (not (locked-p))
                         ;; clwwm 自身の画面 (ウィンドウ選択など) を出している間は、キーはすべてそれが受け取る
                         (if (ui-modal-active-p)
-                            (ui-modal-handle-key kb keycode mods)
+                            (ui-modal-key-press kb keycode mods)
                             (dispatch-binding mods sym))))
            (setf handled t)
            (pushnew keycode *swallowed-keys*))))
       (t
+       (when (eql keycode (second *ui-repeat*)) (ui-repeat-stop))
        (when (member keycode *swallowed-keys*)
          (setf *swallowed-keys* (remove keycode *swallowed-keys*)
                handled t))))
