@@ -9,6 +9,7 @@
 (defvar *browser* "vivaldi")
 (defvar *browser-app-id* "vivaldi-stable" "Mod+w で、あればフォーカスする")
 (defvar *editor* "emacs")
+(defvar *floating-app-ids* '() "必ず浮動ウィンドウにする app-id")
 (defvar *editor-app-id* "emacs" "Mod+e で、あればフォーカスする")
 (defvar *launcher* "noctalia msg panel-toggle launcher")
 (defvar *gap* 8)
@@ -819,11 +820,13 @@ PULL なら、最初から、フォーカス中のフレームへそのウィン
 (Nix の開発シェル / ラッパが wlroots を見つけるために設定したもので、他アプリには不要)。"
   (remove-if (lambda (s) (uiop:string-prefix-p "LD_LIBRARY_PATH=" s)) (sb-ext:posix-environ)))
 
-(defun spawn (command)
-  "COMMAND (文字列: sh -c で実行 / リスト: そのまま exec) を起動する。"
+(defun spawn (command &key input output)
+  "COMMAND (文字列: sh -c で実行 / リスト: そのまま exec) を起動して、プロセスを返す (終わりは待たない)。
+INPUT / OUTPUT はファイル名 (標準入力 / 標準出力。OUTPUT は上書き)。"
   (let ((argv (if (stringp command) (list "sh" "-c" command) command)))
     (sb-ext:run-program (first argv) (rest argv) :search t :wait nil
-                        :input nil :output nil :error nil :environment (child-environment))))
+                        :input input :output output :if-output-exists :supersede
+                        :error nil :environment (child-environment))))
 
 ;;; ---------------------------------------------------------------- キーバインド
 (defconstant +mod-shift+ 1)
@@ -876,28 +879,10 @@ DOC はショートカット一覧 (Mod+Shift+/) に出す説明。"
           (funcall fn)
           (return t))))))
 
-(defvar *help-command*
-  "ghostty --gtk-single-instance=false --class=clwwm.help --title=ショートカット --window-width=90 --window-height=36 -e sh -c 'cat ~a; read _'"
-  "ショートカット一覧を出すコマンド。~a が一覧のファイル名になる。浮動ウィンドウで開く (app-id が clwwm.help のもの)。")
-(defvar *help-app-id* "clwwm.help")
-(defvar *floating-app-ids* '() "必ず浮動ウィンドウにする app-id (toggle-popup-terminal が登録する)")
-
 (defun runtime-dir () (or (uiop:getenv "XDG_RUNTIME_DIR") "/tmp"))
 
 (defun find-window-by-app-id (app-id)
   (find app-id *windows* :key #'win-app-id :test #'equal))
-
-(defun toggle-popup-terminal (app-id command file-name write-fn)
-  "APP-ID の浮動ターミナルを開く。すでに開いていれば閉じる。
-WRITE-FN が (runtime-dir)/FILE-NAME に書いた内容を、COMMAND (~a がそのパス) で表示する。"
-  (pushnew app-id *floating-app-ids* :test #'equal)
-  (let ((open (find-window-by-app-id app-id)))
-    (if open
-        (wlr-xdg-toplevel-send-close (win-toplevel open))
-        (let ((file (format nil "~a/~a" (runtime-dir) file-name)))
-          (with-open-file (out file :direction :output :if-exists :supersede :external-format :utf-8)
-            (funcall write-fn out))
-          (spawn (format nil command file))))))
 
 (defun mod-name () (if (= *mod* +mod-alt+) "Alt" "Super"))
 
@@ -914,20 +899,6 @@ WRITE-FN が (runtime-dir)/FILE-NAME に書いた内容を、COMMAND (~a がそ�
   "ショートカット一覧の行: (キー表記 . 説明) のリスト。説明のあるものだけ、登録順。"
   (loop for (nil nil nil nil spec doc) in (reverse *bindings*)
         when doc collect (cons (key-label spec doc) doc)))
-
-(defun help-text ()
-  "登録済みのバインドを 1 行ずつの文字列にする (説明のあるものだけ)。"
-  (with-output-to-string (s)
-    (format s "  clwwm ショートカット  (Mod = ~a)~%~%" (mod-name))
-    (loop for (label . doc) in (help-entries)
-          do (format s "  ~22a ~a~%" label doc))
-    (format s "~%  [Enter] で閉じる~%")))
-
-(defun show-help-terminal ()
-  "ショートカット一覧を浮動ターミナルで開く。すでに開いていれば閉じる。
-*popup-style* が :terminal のときに使う、ghostty による以前の版。"
-  (toggle-popup-terminal *help-app-id* *help-command* "clwwm-help.txt"
-                         (lambda (out) (write-string (help-text) out))))
 
 (defun install-default-bindings ()
   (setf *bindings* '())

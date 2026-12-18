@@ -1,8 +1,7 @@
 ;;;; Mod+Shift+/ のショートカット一覧
 ;;;;
-;;;; 既定 (*popup-style* :overlay) では、clwwm 自身が一覧を描く (ui.lisp)。
-;;;; 1 列に収まらなければ段を増やし、スクロールせずに全部を見せる。何かキーを押すか、クリックで閉じる。
-;;;; :terminal なら以前の版 (show-help-terminal: ghostty に一覧を出す)。
+;;;; clwwm 自身が描く (ui.lisp)。1 列に収まらなければ段を増やし、スクロールせずに全部を見せる。
+;;;; 何かキーを押すか、クリックで閉じる。
 (in-package #:clwwm)
 
 (defvar *help-max-rows* 20 "1 段に並べる行の数の上限 (これを超えたら段を増やす)")
@@ -69,8 +68,6 @@
 
 (defun show-help ()
   "ショートカット一覧を出す。すでに出していれば閉じる。"
-  (if (eq *popup-style* :terminal)
-      (show-help-terminal)
-      (ui-modal-toggle (make-ui-modal :name 'help :on-key 'help-handle-key :on-button 'help-handle-button
-                                      :panel *help-panel*)
-                       'help-render)))
+  (ui-modal-toggle (make-ui-modal :name 'help :on-key 'help-handle-key :on-button 'help-handle-button
+                                  :panel *help-panel*)
+                   'help-render))

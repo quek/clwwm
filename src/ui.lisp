@@ -51,9 +51,6 @@
 (defconstant +drm-format-argb8888+ #x34325241) ; Cairo の ARGB32 (premultiplied, ネイティブエンディアン) と同じ並び
 
 ;;; ---------------------------------------------------------------- 見た目の設定
-(defvar *popup-style* :overlay
-  "ウィンドウ選択 (Mod+l)、ショートカット一覧 (Mod+Shift+/)、式の評価 (Mod+:) の出し方。
-:overlay なら clwwm 自身が描く。:terminal なら以前の、ghostty の浮動ウィンドウに出す版。")
 (defvar *ui-font* "Sans 13" "clwwm 自身が描く画面のフォント (Pango の書式。例: \"Noto Sans CJK JP 13\")")
 (defvar *ui-background-color* '(0.11 0.12 0.15 0.96))
 (defvar *ui-text-color* '(0.86 0.88 0.92 1.0))
@@ -405,6 +402,22 @@ ON-CLOSE は閉じるときの後片付け (なくてもよい)。PANEL は閉�
       (and ctrl (key-is sym "g" "bracketleft"))))
 
 ;;; ---------------------------------------------------------------- 1 行の入力欄
+(defun line-replace (line from to &optional (insert ""))
+  "LINE の FROM から TO までを INSERT に置き換え、カーソルを入れた文字の後ろへ置く。
+文字列が変わったら :edit、カーソルだけなら :move を返す。"
+  (let* ((s (line-text line)) (n (length s))
+         (from (max 0 (min n from))) (to (max from (min n to))))
+    (cond ((and (= from to) (string= insert ""))
+           (setf (line-point line) from)
+           :move)
+          (t (line-set line (concatenate 'string (subseq s 0 from) insert (subseq s to))
+                       (+ from (length insert)))
+             :edit))))
+
+(defun line-insert (line text)
+  "LINE のカーソルの位置に TEXT を入れる。"
+  (line-replace line (line-point line) (line-point line) text))
+
 (defun word-char-p (c) (alphanumericp c))
 
 (defun backward-word-pos (s p)
@@ -438,14 +451,7 @@ ON-CLOSE は閉じるときの後片付け (なくてもよい)。PANEL は閉�
   (let* ((s (line-text line)) (p (line-point line)) (n (length s))
          (ctrl (logtest mods +mod-ctrl+)) (alt (logtest mods +mod-alt+)))
     (flet ((move (np) (setf (line-point line) (max 0 (min n np))) :move)
-           (edit (from to &optional (insert ""))
-             ;; FROM から TO までを INSERT に置き換えて、カーソルを入れた文字の後ろへ
-             (let ((from (max 0 (min n from))) (to (max 0 (min n to))))
-               (if (and (= from to) (string= insert ""))
-                   (progn (setf (line-point line) from) :move)
-                   (progn (line-set line (concatenate 'string (subseq s 0 from) insert (subseq s to))
-                                    (+ from (length insert)))
-                          :edit)))))
+           (edit (from to &optional (insert "")) (line-replace line from to insert)))
       (cond
         ((or (and (or ctrl alt) (key-is sym "Left")) (and alt (key-is sym "b"))) (move (backward-word-pos s p)))
         ((or (and (or ctrl alt) (key-is sym "Right")) (and alt (key-is sym "f"))) (move (forward-word-pos s p)))
@@ -463,3 +469,92 @@ ON-CLOSE は閉じるときの後片付け (なくてもよい)。PANEL は閉�
         ((or ctrl alt) nil)
         (t (let ((text (remove-if-not (lambda (c) (or (graphic-char-p c) (char= c #\Space))) text)))
              (and (plusp (length text)) (edit p p text))))))))
+
+;;; ---------------------------------------------------------------- クリップボード
+;;; wl-clipboard (wl-copy / wl-paste) に任せる。どちらもこのコンポジタのクライアントなので、
+;;; 終わるのを待つとコンポジタが止まる。wl-copy は起動するだけ、wl-paste はタイマーで終わりを見に行く。
+;;; 中身の受け渡しは XDG_RUNTIME_DIR (メモリ上) のファイルで行い、すぐに消す。
+(defun clipboard-file (name)
+  "受け渡しのファイル。XDG_RUNTIME_DIR (本人だけが読み書きできる) がなければ使わない (/tmp には置かない)。"
+  (let ((dir (uiop:getenv "XDG_RUNTIME_DIR")))
+    (unless (and dir (plusp (length dir)))
+      (error "XDG_RUNTIME_DIR がないので、クリップボードは使えません"))
+    (format nil "~a/clwwm-~a" dir name)))
+
+(defmacro clipboard-op (what &body body)
+  "BODY がエラーになったら (wl-clipboard がないなど) 記録して NIL を返す (画面は閉じない)。"
+  `(handler-case (progn ,@body)
+     (error (e) (log-line "clwwm: ~a: ~a" ,what e) nil)))
+
+(defun ui-copy (text)
+  "TEXT をクリップボードに入れる。できたら T。"
+  (clipboard-op "copy"
+    (let ((file (clipboard-file "copy")))
+      (with-open-file (o file :direction :output :if-exists :supersede :external-format :utf-8)
+        (write-string text o))
+      ;; wl-copy はファイルを開いた状態で起動するので、すぐ消してよい
+      (unwind-protect (spawn '("wl-copy") :input file)
+        (ignore-errors (delete-file file)))
+      t)))
+
+(defvar *ui-paste* nil "読み込み中の貼り付け: (process on-text modal 始めた時刻)")
+(defvar *ui-paste-timer* nil)
+(defvar *ui-paste-timeout* 2 "wl-paste をこれ (秒) より長くは待たない")
+
+(defun ui-paste-finish (&key kill)
+  "読み込み中の貼り付けを片付ける。KILL なら wl-paste を止める。読んだ文字列 (読めなければ NIL) を返す。"
+  (let ((proc (first *ui-paste*)) (file (clipboard-file "paste")))
+    (setf *ui-paste* nil)
+    (when kill
+      ;; 止めて、終わるのを待つ (待たないとゾンビが残る)
+      (ignore-errors (sb-ext:process-kill proc 9) (sb-ext:process-wait proc)))
+    (unwind-protect
+         (and (not kill) (eql (sb-ext:process-exit-code proc) 0)
+              ;; UTF-8 でないものは ? にする
+              (uiop:read-file-string file :external-format '(:utf-8 :replacement #\?)))
+      (sb-ext:process-close proc)
+      (ignore-errors (delete-file file)))))
+
+(cffi:defcallback ui-paste-tick :int ((data :pointer))
+  (declare (ignore data))
+  (handler-case
+      (destructuring-bind (proc on-text modal start) *ui-paste*
+        (cond
+          ((not (sb-ext:process-alive-p proc))
+           (let ((text (ui-paste-finish)))
+             ;; 貼り付けを頼んだ画面がまだ出ていれば渡す
+             (when (and text (eq *ui-modal* modal))
+               (ui-modal-call on-text text))))
+          ((> (- (get-internal-real-time) start) (* *ui-paste-timeout* internal-time-units-per-second))
+           (ui-paste-finish :kill t))
+          (t (ui-paste-arm))))
+    (error (e)
+      (setf *ui-paste* nil)
+      (log-line "clwwm: paste: ~a" e)))
+  0)
+
+(defun ui-paste-arm ()
+  (unless *ui-paste-timer*
+    (setf *ui-paste-timer* (wl-event-loop-add-timer (wl-display-get-event-loop *display*)
+                                                    (cffi:callback ui-paste-tick) (cffi:null-pointer))))
+  (wl-event-source-timer-update *ui-paste-timer* 20))
+
+(defun ui-paste (on-text)
+  "クリップボードの文字を読み、読めたら (ON-TEXT 文字列) を呼ぶ。"
+  (when *ui-paste* (ui-paste-finish :kill t))
+  (clipboard-op "paste"
+    (setf *ui-paste* (list (spawn '("wl-paste" "--no-newline" "--type" "text") :output (clipboard-file "paste"))
+                           on-text *ui-modal* (get-internal-real-time)))
+    (ui-paste-arm)))
+
+(defun ui-paste-key-p (sym mods)
+  "貼り付けのキーか: Ctrl+y、Ctrl+v、Shift+Insert。"
+  (or (and (logtest mods +mod-ctrl+) (key-is sym "y" "v"))
+      (and (logtest mods +mod-shift+) (key-is sym "Insert"))))
+
+(defun ui-line-paste (line on-change)
+  "クリップボードの文字を (1 行にして) LINE のカーソルの位置に入れ、(ON-CHANGE) を呼ぶ。"
+  (ui-paste (lambda (text)
+              (when (plusp (length text))
+                (line-insert line (one-line text))
+                (funcall on-change)))))

@@ -34,7 +34,6 @@
      (:file "wm")
      (:file "ime")
      (:file "ui")
-     (:file "eval")
      (:file "quit")
      (:file "picker")
      (:file "help")
