@@ -177,3 +177,4 @@
 +off-lock-surface-output+|offsetof(struct wlr_session_lock_surface_v1, output)
 +off-lock-surface-surface+|offsetof(struct wlr_session_lock_surface_v1, surface)
 +off-lock-surface-destroy+|offsetof(struct wlr_session_lock_surface_v1, events.destroy)
++off-output-enabled+|offsetof(struct wlr_output, enabled)

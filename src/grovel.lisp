@@ -373,3 +373,5 @@
 (constant (+off-lock-surface-surface+ "CLWWM_OFF_LOCK_SURFACE_SURFACE"))
 (define "CLWWM_OFF_LOCK_SURFACE_DESTROY" "offsetof(struct wlr_session_lock_surface_v1, events.destroy)")
 (constant (+off-lock-surface-destroy+ "CLWWM_OFF_LOCK_SURFACE_DESTROY"))
+(define "CLWWM_OFF_OUTPUT_ENABLED" "offsetof(struct wlr_output, enabled)")
+(constant (+off-output-enabled+ "CLWWM_OFF_OUTPUT_ENABLED"))
