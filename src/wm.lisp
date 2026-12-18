@@ -204,9 +204,12 @@ ACTIVE は画面に使っている (レイアウトに入っている) とき T�
         (gethash w *win-frames*) f))
 
 (defun ensure-framed (w)
-  "タイルのウィンドウは必ずどれかのフレームに入れ、浮動 / 未表示のものは外す。"
+  "タイルのウィンドウは必ずどれかのフレームに入れ、浮動 / 未表示のものは外す。
+モニターが 1 つもない間 (サスペンドや VT 切り替えで出力が全部消えている間) は、今のフレームのままにする。
+外すと、出力が戻ったときに全部フォーカス中のフレームに入ってしまう。"
   (let ((m (win-monitor w)) (f (win-frame w)))
-    (cond ((or (null m) (win-floating w) (not (win-mapped w)))
+    (cond ((null m) nil)
+          ((or (win-floating w) (not (win-mapped w)))
            (when f (frame-remove w)))
           ((and f (fr-leaf-p f) (eq (fr-root f) (mon-root m))))
           (t (frame-add w (focus-frame m) :front (eq w *focused*))))))
@@ -336,8 +339,12 @@ ACTIVE は画面に使っている (レイアウトに入っている) とき T�
           (when (and (win-floating w) (not (win-fullscreen w)))
             (set-geometry w (win-x w) (win-y w) (win-w w) (win-h w))))))))
 
+(defvar *arrange-pending* nil
+  "出力が消えたあとの配置し直しを、イベントループが空いたときに予約済みか (server.lisp)。予約中は arrange しない。")
+
 (defun arrange ()
   "全モニターのフレームとウィンドウを配置し直す。"
+  (when *arrange-pending* (return-from arrange))
   (dolist (w *windows*) (ensure-framed w))
   (dolist (w *windows*)
     (wlr-scene-node-set-enabled (win-container w) (visible-p w)))

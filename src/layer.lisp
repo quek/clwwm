@@ -47,6 +47,7 @@
 
 (defun arrange-layers ()
   "全モニターの layer surface を配置し、モニターごとの usable box を更新して再配置する。"
+  (when *arrange-pending* (return-from arrange-layers))
   (dolist (m *monitors*)
     (setf (mon-usable m) (arrange-output-layers m)))
   (arrange)

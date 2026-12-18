@@ -153,6 +153,22 @@
     (wl-event-loop-add-idle (wl-display-get-event-loop *display*) (cffi:callback apply-output-mode-idle)
                             (cffi:null-pointer))))
 
+;; 出力が消えたとき (サスペンドや VT 切り替えでは全部まとめて消える) も、1 つ消えるたびに配置し直すと、
+;; 先に消えたモニターのウィンドウが、まだ残っているモニターのフレームへ移されてしまう。
+;; これも、消え終わってから 1 回だけ配置し直す (予約中は arrange / arrange-layers が何もしない。*arrange-pending* は wm.lisp)。
+
+(cffi:defcallback arrange-layers-idle :void ((data :pointer))
+  (declare (ignore data))
+  (setf *arrange-pending* nil)
+  (handler-case (arrange-layers)
+    (error (e) (format *error-output* "~&clwwm: arranging: ~a~%" e))))
+
+(defun schedule-arrange-layers ()
+  (unless *arrange-pending*
+    (setf *arrange-pending* t)
+    (wl-event-loop-add-idle (wl-display-get-event-loop *display*) (cffi:callback arrange-layers-idle)
+                            (cffi:null-pointer))))
+
 (defun handle-new-output (output)
   (unless (wlr-output-init-render output *allocator* *renderer*)
     (log-line "clwwm: output ~a: failed to initialize rendering" (output-name output))
@@ -177,7 +193,7 @@
              *all-monitors* (remove m *all-monitors*))
        (refresh-monitors)
        (destroy-layer-surfaces-on output)
-       (arrange-layers)))
+       (schedule-arrange-layers)))
     (schedule-apply-output-mode)))
 
 ;;; ---------------------------------------------------------------- toplevel
