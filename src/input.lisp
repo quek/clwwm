@@ -82,10 +82,7 @@ init.lisp で (setf *numlock* nil) にすれば off のまま。")
     (listen-until-destroy
      (sig dev +off-input-device-destroy+)
      (list (cons (sig kb +off-keyboard-modifiers-signal+)
-                 (fn0 (unless (ime-handle-modifiers kb)
-                        (wlr-seat-set-keyboard *seat* kb)
-                        (wlr-seat-keyboard-notify-modifiers
-                         *seat* (cffi:inc-pointer kb +off-keyboard-modifiers+)))))
+                 (fn0 (handle-modifiers kb)))
            (cons (sig kb +off-keyboard-key+)
                  (lambda (event) (handle-key kb event))))
      (lambda ()
@@ -198,6 +195,15 @@ init.lisp で (setf *numlock* nil) にすれば off のまま。")
     (setf *ui-repeat* (list kb keycode *ui-modal*))
     (ui-repeat-arm *repeat-delay*))
   t)
+
+(defun handle-modifiers (kb)
+  ;; Alt+Tab で回している最中に Alt を離したら、そこで決める
+  (when (and *switch* (not (logtest (wlr-keyboard-get-modifiers kb) +mod-alt+)))
+    (switch-finish))
+  (unless (ime-handle-modifiers kb)
+    (wlr-seat-set-keyboard *seat* kb)
+    (wlr-seat-keyboard-notify-modifiers
+     *seat* (cffi:inc-pointer kb +off-keyboard-modifiers+))))
 
 (defun handle-key (kb event)
   (let* ((time (cffi:mem-ref event :uint32 +off-key-event-time+))

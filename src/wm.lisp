@@ -563,6 +563,67 @@ W 本体の surface は、コンポジタが割り当てた矩形の中にある
 
 (defun focus-prev () (focus-cycle -1))
 
+;;; Alt+Tab: 全モニターのウィンドウを、最近使った順に回す。
+;;; Alt を押している間は途中のウィンドウを順番に見せるだけで、履歴 (*mru*) もフレームの中の順番も変えない。
+;;; Alt を離したところで、そのとき見えているウィンドウに決まる。
+(defvar *switch* nil
+  "Alt+Tab で回している最中の状態: (候補 位置 開始時の*mru* フレームの順番 フォーカス中のフレーム)")
+
+(defun switch-candidates ()
+  "回す候補: 表示中のモニターにいる、親を持たないウィンドウ。最近使った順で、履歴にないものは後ろ。"
+  (remove-if-not (lambda (w) (and (win-mapped w) (win-monitor w) (win-main-p w)))
+                 (remove-duplicates (append *mru* *windows*) :from-end t)))
+
+(defun switch-restore ()
+  "回し始めたときのフレームの中の順番と、フォーカス中のフレームに戻す
+(途中で見せたウィンドウが、それぞれのフレームの前面に残らないように)。"
+  (destructuring-bind (cands i mru orders focus-frames) *switch*
+    (declare (ignore cands i mru))
+    (loop for (f . ws) in orders
+          ;; 回している間にウィンドウが増えたり減ったりしたフレームはそのまま
+          when (and (= (length ws) (length (fr-wins f)))
+                    (every (lambda (w) (member w (fr-wins f))) ws))
+            do (setf (fr-wins f) (copy-list ws)))
+    (clrhash *focus-frames*)
+    (maphash (lambda (k v) (setf (gethash k *focus-frames*) v)) focus-frames)))
+
+(defun switch-window (&optional (dir 1))
+  "Alt+Tab: 最近使った順で次 (DIR=-1 なら前) のウィンドウを見せる。Alt を離すと決まる。"
+  (unless *switch*
+    (let ((cands (switch-candidates)))
+      (when (rest cands)
+        (let ((ff (make-hash-table :test 'equal)))
+          (maphash (lambda (k v) (setf (gethash k ff) v)) *focus-frames*)
+          (setf *switch*
+                (list cands (or (position *focused* cands) -1) (copy-list *mru*)
+                      (loop for m in *monitors*
+                            append (mapcar (lambda (f) (cons f (copy-list (fr-wins f))))
+                                           (fr-leaves (mon-root m))))
+                      ff))))))
+  (when *switch*
+    (destructuring-bind (cands i mru &rest rest) *switch*
+      (declare (ignore rest))
+      (let* ((live (remove-if-not (lambda (w) (member w *windows*)) cands))
+             (n (length live)))
+        (if (< n 2)
+            (setf *switch* nil)
+            (let* ((cur (if (and (<= 0 i) (< i (length cands))) (nth i cands) nil))
+                   (j (mod (+ (or (position cur live) (if (plusp dir) 0 1)) dir) n))
+                   (w (nth j live)))
+              (setf (first *switch*) live
+                    (second *switch*) j)
+              (switch-restore)
+              (arrange)
+              (focus-and-show w)
+              (setf *mru* mru)))))))
+
+(defun switch-finish ()
+  "Alt を離したとき: 見えているウィンドウを履歴の先頭にして、回すのをやめる。"
+  (when *switch*
+    (setf *switch* nil)
+    (when *focused*
+      (setf *mru* (cons *focused* (remove *focused* *mru*))))))
+
 ;;; ---------------------------------------------------------------- ウィンドウの出入り
 (defvar *map-hooks* '()
   "ウィンドウが map されるとき (配置の前に) (lambda (win)) が呼ばれる。ルール用。")
@@ -1051,6 +1112,9 @@ DOC はショートカット一覧 (Mod+Shift+/) に出す説明。"
   (bind "Mod+Ctrl+Shift+e" #'quit "clwwm を強制終了する (ウィンドウを閉じずに)")
   (bind "Mod+j" #'focus-next-frame "次のフレームへフォーカス")
   (bind "Mod+q" #'focus-last "直前にフォーカスしていたウィンドウにフォーカスする (もう一度押すと戻る)")
+  ;; Mod が Alt のとき (入れ子で動かしたとき) は、あとに書いた Mod+Tab のほうが効く
+  (bind "Alt+Tab" #'switch-window "全ウィンドウを最近使った順に回す (Alt を離したところで決まる)")
+  (bind "Alt+Shift+Tab" (lambda () (switch-window -1)) "全ウィンドウを最近使った順に逆に回す")
   (bind "Mod+Tab" #'focus-next "フレーム内の次のウィンドウを前面に出す")
   (bind "Mod+Shift+Tab" #'focus-prev "フレーム内の前のウィンドウを前面に出す")
   (bind "Mod+1" #'only-frame "今のフレームだけにする (ほかのフレームのウィンドウは裏に回る)")
