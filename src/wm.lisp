@@ -560,6 +560,74 @@ FN があればウィンドウを引数に呼ぶ。WORKSPACE は互換のため�
       (setf (win-x w) (+ ax (floor (- aw gw) 2)) (win-y w) (+ ay (floor (- ah gh) 2))
             (win-w w) gw (win-h w) gh))))
 
+;;; 浮動ウィンドウの位置と大きさを覚える。閉じたときの外形 (枠を含む) を app-id と title の組で覚え、
+;;; 同じ組のウィンドウが次に浮動で開いたら、クライアントの希望より優先してそこに置く。
+;;; (Wayland ではクライアントが自分の位置を知ることも決めることもできないので、覚えるのはコンポジタの役目)
+(defvar *remember-floating-geometry* t "NIL なら浮動ウィンドウの位置と大きさを覚えない。")
+(defvar *floating-geometry-file*
+  (merge-pathnames "clwwm/floating-geometry.lisp"
+                   (or (uiop:getenv-absolute-directory "XDG_STATE_HOME")
+                       (merge-pathnames ".local/state/" (user-homedir-pathname))))
+  "覚えた位置と大きさの保存先。再起動しても残る。NIL ならファイルに保存しない。")
+(defvar *floating-geometry-limit* 200 "覚えておく組の数 (古いものから忘れる)。")
+(defvar *floating-geometry* :unloaded
+  "覚えた外形: ((app-id title) x y w h) のリスト (新しい順)。:unloaded ならまだファイルから読んでいない。")
+
+(defun floating-geometry-key (w) (list (or (win-app-id w) "") (or (win-title w) "")))
+
+(defun floating-geometry ()
+  (when (eq *floating-geometry* :unloaded)
+    (setf *floating-geometry*
+          (or (and *floating-geometry-file* (probe-file *floating-geometry-file*)
+                   (handler-case
+                       (with-open-file (in *floating-geometry-file* :external-format :utf-8)
+                         (with-standard-io-syntax
+                           (let ((*read-eval* nil)) (read in nil nil))))
+                     (error (e) (log-line "clwwm: ~a を読めない: ~a" *floating-geometry-file* e) nil)))
+              '())))
+  *floating-geometry*)
+
+(defun save-floating-geometry ()
+  (when *floating-geometry-file*
+    (handler-case
+        (progn
+          (ensure-directories-exist *floating-geometry-file*)
+          (with-open-file (out *floating-geometry-file* :direction :output :if-exists :supersede
+                                                        :external-format :utf-8)
+            (with-standard-io-syntax (prin1 *floating-geometry* out) (terpri out))))
+      (error (e) (log-line "clwwm: ~a に書けない: ~a" *floating-geometry-file* e)))))
+
+(defun remember-floating-geometry (w)
+  "閉じる浮動ウィンドウ W の外形を覚える (全画面なら全画面にする前の外形)。"
+  (when (and *remember-floating-geometry* (win-floating w))
+    (destructuring-bind (x y ww hh)
+        (if (win-fullscreen w)
+            (or (win-saved-geo w) '(0 0 0 0))
+            (list (win-x w) (win-y w) (win-w w) (win-h w)))
+      (when (and (plusp ww) (plusp hh))
+        (let ((key (floating-geometry-key w)))
+          (setf *floating-geometry*
+                (let ((l (cons (list key x y ww hh)
+                               (remove key (floating-geometry) :key #'first :test #'equal))))
+                  (subseq l 0 (min (length l) *floating-geometry-limit*))))
+          (save-floating-geometry))))))
+
+(defun restore-floating-geometry (w)
+  "W と同じ app-id と title の浮動ウィンドウを覚えていて、その中心が今あるモニターの上なら、そこに置いて T。"
+  (when *remember-floating-geometry*
+    (let ((e (find (floating-geometry-key w) (floating-geometry) :key #'first :test #'equal)))
+      (when e
+        (destructuring-bind (x y ww hh) (rest e)
+          (let* ((cx (+ x (floor ww 2))) (cy (+ y (floor hh 2)))
+                 (m (find-if (lambda (m)
+                               (multiple-value-bind (bx by bw bh) (mon-box m)
+                                 (point-in-rect-p cx cy bx by bw bh)))
+                             *monitors*)))
+            (when m
+              (setf (win-mon w) (mon-name m)
+                    (win-x w) x (win-y w) y (win-w w) ww (win-h w) hh)
+              t)))))))
+
 (defun size-limits (w)
   "クライアントが宣言した (values min-w min-h max-w max-h)。0 は無指定。"
   (let ((tl (win-toplevel w)))
@@ -590,7 +658,8 @@ FN があればウィンドウを引数に呼ぶ。WORKSPACE は互換のため�
     (handler-case (funcall hook w)
       (error (e) (format *error-output* "~&clwwm: map hook error: ~a~%" e))))
   (when (member (win-app-id w) *floating-app-ids* :test #'equal) (setf (win-floating w) t))
-  (when (and (win-floating w) (zerop (win-w w))) (place-floating w))
+  (when (and (win-floating w) (zerop (win-w w)))
+    (or (restore-floating-geometry w) (place-floating w)))
   (setf *windows* (append *windows* (list w)))
   ;; 新しいウィンドウは、フォーカス中のフレームの前面に出る
   (when (and *selmon* (not (win-floating w)))
@@ -602,6 +671,7 @@ FN があればウィンドウを引数に呼ぶ。WORKSPACE は互換のため�
 (defun unmanage-window (w)
   (when (win-mapped w)
     (log-line "unmap ~a (~a)" (win-app-id w) (win-title w))
+    (remember-floating-geometry w)
     (setf (win-mapped w) nil)
     (when (and *grab* (eq w (grab-win *grab*))) (end-grab))
     (frame-remove w)
