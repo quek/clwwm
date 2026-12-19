@@ -368,6 +368,21 @@ ACTIVE は画面に使っている (レイアウトに入っている) とき T�
 
 
 ;;; ---------------------------------------------------------------- フォーカス
+(defun win-parent-window (w)
+  "W の親 (xdg-toplevel の parent) のウィンドウ。なければ NIL。"
+  (let ((p (cffi:mem-ref (win-toplevel w) :pointer +off-toplevel-parent+)))
+    (unless (cffi:null-pointer-p p)
+      (find-if (lambda (o) (cffi:pointer-eq (win-toplevel o) p)) *windows*))))
+
+(defun raise-window (w)
+  "W を最前面に出し、その子 (ダイアログやプレビュー) をさらにその上に出す。
+子が親の裏に隠れると、frame callback が来なくなり、vsync で present を待つクライアント
+(wgpu の Fifo など) はアプリ全体が止まって、親へのキー入力も描画も進まなくなる。"
+  (wlr-scene-node-raise-to-top (win-container w))
+  (dolist (c *windows*)
+    (when (and (not (eq c w)) (eq (win-parent-window c) w))
+      (raise-window c))))
+
 (defun focus-window (w &key (raise t))
   "W にキーボードフォーカスを与える (NIL ならフォーカス解除)。RAISE が NIL なら前面に出さない
 (マウスの下に移っただけのフォーカスで、重なったウィンドウが入れ替わらないように)。
@@ -388,7 +403,7 @@ W がフレームの裏にいれば、そのフレームの前面に出す。"
     (when w
       (setf *selmon* (or (win-monitor w) *selmon*)
             *mru* (cons w (remove w *mru*)))
-      (when raise (wlr-scene-node-raise-to-top (win-container w)))
+      (when raise (raise-window w))
       (wlr-xdg-toplevel-set-activated (win-toplevel w) t)
       (update-borders w))
     (update-frame-colors)
@@ -629,7 +644,7 @@ FN があればウィンドウを引数に呼ぶ。WORKSPACE は互換のため�
           (win-last-geometry w) nil
           (win-sent-w w) nil (win-sent-h w) nil)
     (wlr-xdg-toplevel-set-fullscreen (win-toplevel w) on)
-    (when on (wlr-scene-node-raise-to-top (win-container w)))
+    (when on (raise-window w))
     (arrange)))
 
 (defun toggle-fullscreen ()
@@ -754,13 +769,23 @@ FN があればウィンドウを引数に呼ぶ。WORKSPACE は互換のため�
     (and last-id (equal last-id app-id) (eq last-win w) (eq w *focused*)
          (< (- (now-seconds) time) *double-press-seconds*))))
 
+(defun win-main-p (w)
+  "W が親を持たない (ダイアログやプレビューなど、ほかのウィンドウの子でない) か。"
+  (cffi:null-pointer-p (cffi:mem-ref (win-toplevel w) :pointer +off-toplevel-parent+)))
+
+(defun find-app-window (app-id)
+  "app-id が APP-ID のウィンドウ。親のないもの (アプリの本体) を優先し、その中で直近に使ったもの。"
+  (flet ((pick (pred)
+           (flet ((ok (w) (and (equal (win-app-id w) app-id) (funcall pred w))))
+             (or (find-if #'ok *mru*) (find-if #'ok *windows*)))))
+    (or (pick #'win-main-p) (pick (constantly t)))))
+
 (defun run-or-focus (app-id command &key pull)
-  "app-id が APP-ID のウィンドウがすでにあれば (直近に使ったものを) 前面に出してフォーカスする。
+  "app-id が APP-ID のウィンドウがすでにあれば (本体を優先し、直近に使ったものを) 前面に出してフォーカスする。
 すぐにもう一度押すと (*double-press-seconds*)、押す前にいたフレームへそのウィンドウを持ってくる。
 PULL なら、最初から、フォーカス中のフレームへそのウィンドウを持ってくる。
 なければ COMMAND を起動する。"
-  (let ((w (or (find-if (lambda (w) (equal (win-app-id w) app-id)) *mru*)
-               (find-window-by-app-id app-id))))
+  (let ((w (find-app-window app-id)))
     (cond ((null w) (spawn command))
           (pull (pull-window w))
           ((double-press-p app-id w)
