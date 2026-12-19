@@ -4,6 +4,8 @@ Common Lisp (SBCL) で書いた Wayland コンポジタ / ウィンドウマネ�
 [wlroots](https://gitlab.freedesktop.org/wlroots/wlroots) 0.19 を CFFI で呼び、WM のロジックはすべて Lisp にある。
 実行中に Swank (SLIME) の REPL から状態を観察・変更でき、ソースの再読み込みもコンポジタを止めずにできる。
 
+![clwwm のデモ: フレームの分割、フォーカス移動、ウィンドウピッカー、Lisp の評価、ショートカット一覧](docs/demo.webp)
+
 ## できること
 
 - stumpwm 風のフレーム分割 (モノクル、フローティングも)、フルスクリーン
