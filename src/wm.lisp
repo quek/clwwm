@@ -325,9 +325,10 @@ ACTIVE は画面に使っている (レイアウトに入っている) とき T�
              (monocle (eq *layout* :monocle))
              (root (mon-root m))
              (ff (focus-frame m))
-             ;; フレームが 1 つだけならフォーカスの場所は自明なので枠を出さない
-             (single (eq (fr-kind root) :leaf))
-             (bw (if single 0 *border*)))
+             ;; フレームが 1 つだけのときと、モノクル (見えるのはフォーカス中のフレームだけ) のときは、
+             ;; フォーカスの場所が自明なので枠を出さない
+             (no-border (or monocle (eq (fr-kind root) :leaf)))
+             (bw (if no-border 0 *border*)))
         (apply #'layout-frames root (inset area half))
         (multiple-value-bind (fx fy fw fh) (mon-box m)
           (dolist (w vis)
@@ -338,7 +339,7 @@ ACTIVE は画面に使っている (レイアウトに入っている) とき T�
                  (shown (or (not monocle) (eq leaf ff))))
             (when (and front shown (visible-p front) (not (win-fullscreen front)))
               (set-geometry front (first rect) (second rect) (third rect) (fourth rect) bw))
-            (update-frame-border leaf rect (and shown (null front) (not single))
+            (update-frame-border leaf rect (and shown (null front) (not no-border))
                                  (and (eq m *selmon*) (eq leaf ff)))))
         (dolist (w vis)
           (when (and (win-floating w) (not (win-fullscreen w)))
