@@ -31,6 +31,7 @@
 (defvar *output-layout* nil)
 (defvar *windows-tree* nil)
 (defvar *seat* nil)
+(defvar *cursor* nil "wlr_cursor* (input.lisp で作る。wm.lisp のカーソル移動でも使うのでここで宣言する)")
 (defvar *layer-trees* (make-array 4 :initial-element nil)
   "層ごとの scene tree (添字は +tree-*+。ウィンドウは bottom と top の間)")
 (defconstant +tree-background+ 0)

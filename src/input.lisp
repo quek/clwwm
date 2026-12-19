@@ -1,7 +1,6 @@
 ;;;; 入力: seat / キーボード / ポインタ / マウスによる移動・リサイズ
 (in-package #:clwwm)
 
-(defvar *cursor* nil)
 (defvar *xcursor-manager* nil)
 (defvar *xkb-context* nil)
 (defvar *keyboards* '())
