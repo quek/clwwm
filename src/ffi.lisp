@@ -98,6 +98,9 @@
 (defwl "wlr_single_pixel_buffer_manager_v1_create" wlr-single-pixel-buffer-manager-v1-create
   :pointer (d :pointer))
 (defwl "wlr_screencopy_manager_v1_create" wlr-screencopy-manager-v1-create :pointer (d :pointer))
+(defwl "wlr_xdg_foreign_registry_create" wlr-xdg-foreign-registry-create :pointer (d :pointer))
+(defwl "wlr_xdg_foreign_v1_create" wlr-xdg-foreign-v1-create :pointer (d :pointer) (registry :pointer))
+(defwl "wlr_xdg_foreign_v2_create" wlr-xdg-foreign-v2-create :pointer (d :pointer) (registry :pointer))
 (defwl "wlr_xdg_shell_create" wlr-xdg-shell-create :pointer (d :pointer) (version :uint32))
 (defwl "wlr_xdg_decoration_manager_v1_create" wlr-xdg-decoration-manager-v1-create :pointer (d :pointer))
 (defwl "wlr_xdg_toplevel_decoration_v1_set_mode" wlr-xdg-toplevel-decoration-v1-set-mode

@@ -405,6 +405,11 @@ Chromium 系 (Vivaldi など) の描画がちらつく。レンダラとバッ�
                         (when w (focus-and-show w))))))
     (wlr-single-pixel-buffer-manager-v1-create *display*)
     (wlr-screencopy-manager-v1-create *display*)
+    ;; xdg-foreign: 別のプロセス (や接続) のウィンドウを親にできる (daw_01 のプラグインエディタなど)。
+    ;; 親が付いたウィンドウはダイアログと同じく浮動になり、親より前に出る
+    (let ((registry (wlr-xdg-foreign-registry-create *display*)))
+      (wlr-xdg-foreign-v1-create *display* registry)
+      (wlr-xdg-foreign-v2-create *display* registry))
     (wlr-data-control-manager-v1-create *display*)
     (wlr-xdg-output-manager-v1-create *display* *output-layout*)
     (let ((vk (wlr-virtual-keyboard-manager-v1-create *display*))
