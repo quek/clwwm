@@ -74,7 +74,7 @@
   "モニター (出力ごとに 1 つ)。フレームの木はモニターごとに持つ (*frame-roots*)。WS は未使用で、reload のために残している。
 OUTPUT は抜かれている間 NIL。構造体は名前で残るので、再接続 / VT 復帰で状態が戻る。
 USABLE は layer-shell の exclusive zone を引いた (x y w h) (NIL なら出力全体)。
-ACTIVE は画面に使っている (レイアウトに入っている) とき T。接続されていても Mod+P で切ると NIL。"
+ACTIVE は画面に使っている (レイアウトに入っている) とき T。接続されていても Mod+Alt+P で切ると NIL。"
   name output (ws 1) usable
   active scene-output frame-listener)
 (defvar *monitor-table* (make-hash-table :test 'equal) "出力名 -> mon (抜けても残る)")
@@ -1100,7 +1100,7 @@ DOC はショートカット一覧 (Mod+Shift+/) に出す説明。"
   (bind "Mod+e" (lambda () (run-or-focus *editor-app-id* *editor*))
         "エディタを開く (すでにあればフォーカス)")
   (bind "Mod+d" (lambda () (spawn *launcher*)) "ランチャーを開く")
-  (bind "Mod+p" #'cycle-output-mode "表示するモニターを切り替える (メインのみ / 両方 / サブのみ)")
+  (bind "Mod+Alt+p" #'cycle-output-mode "表示するモニターを切り替える (メインのみ / 両方 / サブのみ)")
   (bind "Mod+Shift+slash" #'show-help "このショートカット一覧を開く / 閉じる")
   (bind "Mod+colon" #'show-eval-prompt "Lisp の式を評価する")
   (bind "Mod+Shift+semicolon" #'show-eval-prompt)      ; US 配列で : を出すキー (一覧には出さない)

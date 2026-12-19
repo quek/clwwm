@@ -93,7 +93,7 @@ NixOS でセッションとして使う例:
 | `Mod+Shift+space` | フローティング切替 |
 | `Mod+,` / `Mod+.` | 前 / 次のモニターへ移る (カーソルも移る) |
 | `Mod+Shift+,` / `Mod+Shift+.` | ウィンドウを前 / 次のモニターへ送る |
-| `Mod+p` | 表示するモニターの切り替え: メインのみ → 両方 → サブのみ (`*main-output*` `*second-output*` `*output-mode*`) |
+| `Mod+Alt+p` | 表示するモニターの切り替え: メインのみ → 両方 → サブのみ (`*main-output*` `*second-output*` `*output-mode*`) |
 | `Mod+:` | Lisp の式を評価する入力欄を開く。Enter で評価して結果 (標準出力と値、エラー) を下に表示し、続けて次の式を打てる。↑↓ で履歴、Tab で関数名・変数名を補完。入力欄では ← → / Ctrl+a Ctrl+e / Alt+b Alt+f で動き、Ctrl+k Ctrl+u Ctrl+w Alt+BackSpace で消せる (Mod+l の入力欄も同じ)。Ctrl+y / Ctrl+v / Shift+Insert で貼り付け。Ctrl+c (Alt+w) か結果のクリックで、結果 (最初の値。文字列ならそのまま) をコピー。キーの長押しで繰り返す。US 配列は `Mod+Shift+;`。評価はコンポジタ本体で行うので、REPL と同じく状態を直接触れる (無限ループには注意) |
 | `Print` / `Ctrl+Print` / `Alt+Print` | スクリーンショット: 範囲を選ぶ (slurp) / 選択中のモニター / フォーカス中のウィンドウ。`*screenshot-path*` に保存し、クリップボードにも入る (grim / slurp / wl-copy。Nix のパッケージは PATH に足す) |
 | `Mod+Shift+/` (= `Mod+?`) | ショートカット一覧を開く / 閉じる (`bind` の第 3 引数が説明文)。入りきらなければ段組みにする |

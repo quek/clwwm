@@ -92,7 +92,7 @@
       (disable-output output)
       (log-line "clwwm: output ~a off" (mon-name m)))))
 
-;;; ---- 出力の切り替え (Mod+P): メインのみ -> 両方 -> サブのみ
+;;; ---- 出力の切り替え (Mod+Alt+P): メインのみ -> 両方 -> サブのみ
 (defvar *main-output* nil "メインの出力名 (例: \"DP-3\")。NIL なら最初に接続されたもの")
 (defvar *second-output* nil "サブの出力名。NIL ならメイン以外で最初に接続されたもの")
 (defvar *output-mode* nil "NIL (全部使う) / :main / :both / :second。接続のたびに適用される。")
