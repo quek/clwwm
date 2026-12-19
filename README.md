@@ -9,6 +9,7 @@ Common Lisp (SBCL) で書いた Wayland コンポジタ / ウィンドウマネ�
 ## できること
 
 - stumpwm 風のフレーム分割 (モノクル、フローティングも)、フルスクリーン
+- 浮動ウィンドウの位置と大きさを覚え、次に開いたときに同じ場所に置く (再起動しても残る)
 - Mod+マウスドラッグでの移動・リサイズ、フォーカス追従、クリックでフォーカス
 - キーバインド / ウィンドウルール / 起動フックを Lisp で設定 (`~/.config/clwwm/init.lisp`)
 - Swank REPL (既定 `127.0.0.1:4005`)。評価はコンポジタのメインスレッド上で行われる
@@ -107,6 +108,19 @@ NixOS でセッションとして使う例:
 - 関数: `bind` `unbind` `spawn` `add-rule` `arrange` `focus-window` `split-frame`
   `delete-frame` `only-frame` `resize-frame` `toggle-floating` `quit` `windows`(一覧表示)
 - フック: `*startup-hooks*` (起動後) `*map-hooks*` (ウィンドウ表示時)
+
+### 浮動ウィンドウの位置と大きさ
+
+浮動ウィンドウを閉じると、その位置と大きさ (枠を含む外形) を app-id とタイトルの組で覚える。
+同じ組のウィンドウが次に浮動で開いたら、そこに置く。クライアントが希望する大きさより、覚えた値を優先する
+(Wayland ではクライアントが自分の位置を知ることも決めることもできないので、コンポジタが覚える)。
+
+- 保存先は `$XDG_STATE_HOME/clwwm/floating-geometry.lisp` (既定 `~/.local/state/clwwm/`)。再起動しても残る
+- 全画面のまま閉じた場合は、全画面にする前の外形を覚える
+- 覚えた外形の中心がどのモニターにも乗らない (モニターの構成が変わったなど) ときは使わず、作業領域の中央に置く
+- タイトルが毎回変わるウィンドウは、一致しないので覚えた値が使われない
+- 設定: `*remember-floating-geometry*` (NIL で覚えない)、`*floating-geometry-file*` (保存先。NIL ならファイルに保存しない)、
+  `*floating-geometry-limit*` (覚えておく組の数、既定 200。古いものから忘れる)
 
 ## 日本語入力
 
