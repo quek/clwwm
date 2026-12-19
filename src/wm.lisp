@@ -255,9 +255,9 @@ ACTIVE は画面に使っている (レイアウトに入っている) とき T�
     (wlr-scene-rect-set-size right bw (max 0 (- h (* 2 bw))))
     (wlr-scene-node-set-position right (+ x w (- bw)) (+ y bw))))
 
-(defun set-geometry (w x y width height)
-  "W の外形 (枠を含む) を設定する。"
-  (let* ((bw (if (win-fullscreen w) 0 *border*))
+(defun set-geometry (w x y width height &optional (border *border*))
+  "W の外形 (枠を含む) を設定する。BORDER は枠の太さ (フルスクリーンなら常に 0)。"
+  (let* ((bw (if (win-fullscreen w) 0 border))
          (cw (max 1 (- width (* 2 bw))))
          (ch (max 1 (- height (* 2 bw))))
          (key (list x y width height bw)))
@@ -323,7 +323,10 @@ ACTIVE は画面に使っている (レイアウトに入っている) とき T�
              (half (floor *gap* 2))
              (monocle (eq *layout* :monocle))
              (root (mon-root m))
-             (ff (focus-frame m)))
+             (ff (focus-frame m))
+             ;; フレームが 1 つだけならフォーカスの場所は自明なので枠を出さない
+             (single (eq (fr-kind root) :leaf))
+             (bw (if single 0 *border*)))
         (apply #'layout-frames root (inset area half))
         (multiple-value-bind (fx fy fw fh) (mon-box m)
           (dolist (w vis)
@@ -333,8 +336,8 @@ ACTIVE は画面に使っている (レイアウトに入っている) とき T�
                  (front (first (fr-wins leaf)))
                  (shown (or (not monocle) (eq leaf ff))))
             (when (and front shown (visible-p front) (not (win-fullscreen front)))
-              (apply #'set-geometry front rect))
-            (update-frame-border leaf rect (and shown (null front))
+              (set-geometry front (first rect) (second rect) (third rect) (fourth rect) bw))
+            (update-frame-border leaf rect (and shown (null front) (not single))
                                  (and (eq m *selmon*) (eq leaf ff)))))
         (dolist (w vis)
           (when (and (win-floating w) (not (win-fullscreen w)))
@@ -554,7 +557,8 @@ FN があればウィンドウを引数に呼ぶ。WORKSPACE は互換のため�
 枠を無視してはみ出し、隣のウィンドウを隠すのを防ぐ。"
   (unless (or (win-floating w) (win-fullscreen w))
     (multiple-value-bind (minw minh maxw maxh) (size-limits w)
-      (let ((cw (- (win-w w) (* 2 *border*))) (ch (- (win-h w) (* 2 *border*))))
+      (let* ((bw (or (fifth (win-last-geometry w)) *border*))
+             (cw (- (win-w w) (* 2 bw))) (ch (- (win-h w) (* 2 bw))))
         (when (or (and (plusp minw) (plusp minh) (= minw maxw) (= minh maxh)) ; 固定サイズ
                   (> minw cw) (> minh ch))
           (set-floating w t)
