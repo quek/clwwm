@@ -199,7 +199,8 @@
 
 ;;; ---------------------------------------------------------------- toplevel
 (defun make-borders (container)
-  (loop repeat 4
+  ;; 8 本: 四隅それぞれの横棒と縦棒 (place-border-rects)
+  (loop repeat 8
         collect (color-array *border-color-unfocused*
                              (lambda (c) (wlr-scene-rect-create container 0 0 c)))))
 

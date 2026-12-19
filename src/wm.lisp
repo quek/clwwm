@@ -14,6 +14,8 @@
 (defvar *launcher* "noctalia msg panel-toggle launcher")
 (defvar *gap* 8)
 (defvar *border* 2)
+(defvar *border-corner-length* nil
+  "数値なら、枠を四隅だけ (各隅から縦横それぞれこの長さ、ピクセル) に描く。NIL なら全周に描く。")
 (defvar *layout* :tile "現在の表示: :tile (フレーム分割) / :monocle (フォーカス中のフレームのウィンドウだけを画面いっぱいに)")
 (defvar *focus-follows-mouse* t)
 (defvar *background-color* '(0.12 0.14 0.20 1.0))
@@ -245,29 +247,55 @@ ACTIVE は画面に使っている (レイアウトに入っている) とき T�
   (set-border-color (win-borders w) (eq w *focused*)))
 
 (defun place-border-rects (rects x y w h bw)
-  "枠の 4 本の矩形 (上 下 左 右) を、外形 (x y w h)・太さ BW の枠として並べる。"
-  (destructuring-bind (top bottom left right) rects
-    (wlr-scene-rect-set-size top w bw)
-    (wlr-scene-node-set-position top x y)
-    (wlr-scene-rect-set-size bottom w bw)
-    (wlr-scene-node-set-position bottom x (+ y h (- bw)))
-    (wlr-scene-rect-set-size left bw (max 0 (- h (* 2 bw))))
-    (wlr-scene-node-set-position left x (+ y bw))
-    (wlr-scene-rect-set-size right bw (max 0 (- h (* 2 bw))))
-    (wlr-scene-node-set-position right (+ x w (- bw)) (+ y bw))))
+  "枠の矩形を、外形 (x y w h)・太さ BW の枠として並べる。
+8 本 (make-borders) なら四隅の横棒 4 本と縦棒 4 本で、*border-corner-length* が数値なら各隅から
+その長さだけ、NIL なら辺の半分ずつ (= 全周) を描く。4 本 (上 下 左 右) は再読み込み前に作った枠。"
+  (flet ((put (r rx ry rw rh)
+           (wlr-scene-rect-set-size r (max 0 rw) (max 0 rh))
+           (wlr-scene-node-set-position r rx ry)))
+    (if (= (length rects) 4)
+        (destructuring-bind (top bottom left right) rects
+          (put top x y w bw)
+          (put bottom x (+ y h (- bw)) w bw)
+          (put left x (+ y bw) bw (- h (* 2 bw)))
+          (put right (+ x w (- bw)) (+ y bw) bw (- h (* 2 bw))))
+        (destructuring-bind (tl tr bl br lt lb rt rb) rects
+          (let* ((c *border-corner-length*)
+                 ;; 横棒: 左半分と右半分 (隅だけなら c まで)
+                 (wl (floor w 2)) (wr (- w wl))
+                 (hl (if c (min c wl) wl)) (hr (if c (min c wr) wr))
+                 ;; 縦棒: 横棒の間の高さを上半分と下半分に (隅だけなら、横棒と合わせて c まで)
+                 (ih (max 0 (- h (* 2 bw)))) (it (floor ih 2)) (ib (- ih it))
+                 (vt (if c (min (max 0 (- c bw)) it) it)) (vb (if c (min (max 0 (- c bw)) ib) ib)))
+            (put tl x y hl bw)
+            (put tr (+ x w (- hr)) y hr bw)
+            (put bl x (+ y h (- bw)) hl bw)
+            (put br (+ x w (- hr)) (+ y h (- bw)) hr bw)
+            (put lt x (+ y bw) bw vt)
+            (put lb x (+ y h (- bw) (- vb)) bw vb)
+            (put rt (+ x w (- bw)) (+ y bw) bw vt)
+            (put rb (+ x w (- bw)) (+ y h (- bw) (- vb)) bw vb))))))
+
+(defun upgrade-borders (w)
+  "再読み込み前に作った 4 本の枠を、8 本 (四隅を描ける形) に作り直す。"
+  (when (= (length (win-borders w)) 4)
+    (mapc #'wlr-scene-node-destroy (win-borders w))
+    (setf (win-borders w) (make-borders (win-container w)))
+    (update-borders w)))
 
 (defun set-geometry (w x y width height &optional (border *border*))
   "W の外形 (枠を含む) を設定する。BORDER は枠の太さ (フルスクリーンなら常に 0)。"
   (let* ((bw (if (win-fullscreen w) 0 border))
          (cw (max 1 (- width (* 2 bw))))
          (ch (max 1 (- height (* 2 bw))))
-         (key (list x y width height bw)))
+         (key (list x y width height bw *border-corner-length*)))
     (when (equal key (win-last-geometry w))
       (return-from set-geometry))
     (setf (win-last-geometry w) key)
     (setf (win-x w) x (win-y w) y (win-w w) width (win-h w) height)
     (wlr-scene-node-set-position (win-container w) x y)
     (wlr-scene-node-set-position (win-tree w) bw bw)
+    (upgrade-borders w)
     (place-border-rects (win-borders w) 0 0 width height bw)
     (dolist (r (win-borders w))
       (wlr-scene-node-set-enabled r (plusp bw)))
@@ -297,6 +325,7 @@ ACTIVE は画面に使っている (レイアウトに入っている) とき T�
     ((not show)
      (dolist (r (fr-borders leaf)) (wlr-scene-node-set-enabled r nil)))
     (t
+     (when (= (length (fr-borders leaf)) 4) (destroy-frame-borders leaf)) ; 再読み込み前の 4 本
      (unless (fr-borders leaf)
        (setf (fr-borders leaf) (make-borders (aref *layer-trees* +tree-bottom+))))
      (apply #'place-border-rects (fr-borders leaf) (append rect (list *border*)))
