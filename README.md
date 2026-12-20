@@ -71,7 +71,7 @@ NixOS でセッションとして使う例:
 | `Mod+r` | ターミナル (`*terminal*`、既定 ghostty)。`*terminal-app-id*` のウィンドウがすでにあれば、新しく起動せずそれにフォーカス |
 | (すぐにもう一度) | `Mod+r` `Mod+w` `Mod+e` を続けて 2 回押す (`*double-press-seconds*`、既定 1 秒) と、押す前にいたフレームへそのウィンドウを持ってくる |
 | `Mod+w` / `Mod+e` | ブラウザ (`*browser*` 既定 Vivaldi) / エディタ (`*editor*` 既定 Emacs)。すでにあればフォーカス (`*browser-app-id*` `*editor-app-id*`) |
-| `Mod+space` | ランチャー (`*launcher*`、既定は Noctalia のランチャーパネル) |
+| `Mod+space` | アプリのランチャー。`.desktop` のアプリ (`XDG_DATA_HOME` と `XDG_DATA_DIRS` の `applications/`) を一覧にする。そのアプリのウィンドウがすでにあれば、新しく起動せずにそれにフォーカスする (一覧では「起動中」と出て、先頭に直近に使った順で並ぶ)。絞り込みと操作は `Mod+l` と同じで、名前・説明のほか英語名や実行ファイル名でも絞り込める。Shift+Enter は起動中でも新しく起動、Ctrl+Enter は起動中のウィンドウをフォーカス中のフレームへ持ってくる。ウィンドウとアプリは app-id で結びつける (`StartupWMClass`、desktop file ID、実行ファイル名。`io.github.foo.bar` は `bar.desktop` とも合う) |
 | `Mod+k` | ウィンドウを閉じる |
 | `Mod+Shift+e` | 全ウィンドウに閉じる要求を送り、全部閉じたら終了する。保存の確認などで残っているウィンドウがあれば終了しない (30 秒待つ。`*quit-timeout*`) |
 | `Mod+Ctrl+Shift+e` | 強制終了 (ウィンドウを閉じずに終わる) |
@@ -104,7 +104,7 @@ NixOS でセッションとして使う例:
 `~/.config/clwwm/init.lisp` (または `-c FILE` / `CLWWM_CONFIG`)。`examples/init.lisp` を参照。
 パッケージ `clwwm` の中で評価されるので、主な関数と変数はそのまま使える:
 
-- 変数: `*terminal*` `*launcher*` `*gap*` `*border*` `*layout*`
+- 変数: `*terminal*` `*gap*` `*border*` `*layout*`
   `*focus-follows-mouse*` `*background-color*` `*border-color-focused*` `*xkb-layout*` ...
 - 関数: `bind` `unbind` `spawn` `add-rule` `arrange` `focus-window` `split-frame`
   `delete-frame` `only-frame` `resize-frame` `toggle-floating` `quit` `windows`(一覧表示)
@@ -148,6 +148,7 @@ Mod を使うキーバインドはコンポジタが先に処理するので、I
 | `src/screenshot.lisp` | `Print` のスクリーンショット (grim / slurp / wl-copy を呼ぶ) |
 | `src/ui.lisp` | clwwm 自身が描く画面の土台 (Pango/Cairo で描いて wlr_buffer にする、入力を受け取る画面、1 行の入力欄) |
 | `src/picker.lisp` | `Mod+l` のウィンドウ選択 |
+| `src/launcher.lisp` | `Mod+space` のアプリのランチャー (`.desktop` を読む、起動中ならフォーカス) |
 | `src/help.lisp` | `Mod+Shift+/` のショートカット一覧 |
 | `src/prompt.lisp` | `Mod+:` の式の入力欄と評価 |
 | `src/ime.lisp` | text-input-v3 ⇄ input-method-v2 の中継、IME のキーボードグラブ、候補窓 |

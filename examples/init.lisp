@@ -6,7 +6,6 @@
 
 ;;; --- 基本設定
 (setf *terminal* "ghostty --gtk-single-instance=false"
-      *launcher* "noctalia msg panel-toggle launcher" ; fuzzel なら "fuzzel"
       *gap* 10
       *border* 3
       *focus-follows-mouse* t)
@@ -26,8 +25,10 @@
 
 ;;; --- キーバインド ("Mod" は Alt (ネスト時) か Super (実機))
 (bind "Mod+b" (lambda () (spawn "firefox")) "Firefox を開く")
+;; 外部のランチャーを使うなら、組み込みのランチャー (Mod+space) を置き換える
+;; (bind "Mod+space" (lambda () (spawn "fuzzel")) "ランチャーを開く")
 ;; 不要な既定バインドを外す
-;; (unbind "Mod+space")
+;; (unbind "Mod+o")
 
 ;;; --- ウィンドウルール (app-id / タイトルの部分一致)
 (add-rule :app-id "pavucontrol" :floating t)

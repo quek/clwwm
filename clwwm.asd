@@ -36,6 +36,7 @@
      (:file "ui")
      (:file "quit")
      (:file "picker")
+     (:file "launcher")
      (:file "help")
      (:file "prompt")
      (:file "screenshot")

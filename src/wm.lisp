@@ -11,7 +11,6 @@
 (defvar *editor* "emacs")
 (defvar *floating-app-ids* '() "必ず浮動ウィンドウにする app-id")
 (defvar *editor-app-id* "emacs" "Mod+e で、あればフォーカスする")
-(defvar *launcher* "noctalia msg panel-toggle launcher")
 (defvar *gap* 8)
 (defvar *border* 2)
 (defvar *border-corner-length* nil
@@ -934,12 +933,16 @@ FN があればウィンドウを引数に呼ぶ。WORKSPACE は互換のため�
   "W が親を持たない (ダイアログやプレビューなど、ほかのウィンドウの子でない) か。"
   (cffi:null-pointer-p (cffi:mem-ref (win-toplevel w) :pointer +off-toplevel-parent+)))
 
+(defun find-window-if (pred)
+  "PRED に合うウィンドウ。親のないもの (アプリの本体) を優先し、その中で直近に使ったもの。"
+  (flet ((pick (main-only)
+           (flet ((ok (w) (and (funcall pred w) (or (not main-only) (win-main-p w)))))
+             (or (find-if #'ok *mru*) (find-if #'ok *windows*)))))
+    (or (pick t) (pick nil))))
+
 (defun find-app-window (app-id)
   "app-id が APP-ID のウィンドウ。親のないもの (アプリの本体) を優先し、その中で直近に使ったもの。"
-  (flet ((pick (pred)
-           (flet ((ok (w) (and (equal (win-app-id w) app-id) (funcall pred w))))
-             (or (find-if #'ok *mru*) (find-if #'ok *windows*)))))
-    (or (pick #'win-main-p) (pick (constantly t)))))
+  (find-window-if (lambda (w) (equal (win-app-id w) app-id))))
 
 (defun run-or-focus (app-id command &key pull)
   "app-id が APP-ID のウィンドウがすでにあれば (本体を優先し、直近に使ったものを) 前面に出してフォーカスする。
@@ -1011,12 +1014,13 @@ PULL なら、最初から、フォーカス中のフレームへそのウィン
 (Nix の開発シェル / ラッパが wlroots を見つけるために設定したもので、他アプリには不要)。"
   (remove-if (lambda (s) (uiop:string-prefix-p "LD_LIBRARY_PATH=" s)) (sb-ext:posix-environ)))
 
-(defun spawn (command &key input output)
+(defun spawn (command &key input output directory)
   "COMMAND (文字列: sh -c で実行 / リスト: そのまま exec) を起動して、プロセスを返す (終わりは待たない)。
-INPUT / OUTPUT はファイル名 (標準入力 / 標準出力。OUTPUT は上書き)。"
+INPUT / OUTPUT はファイル名 (標準入力 / 標準出力。OUTPUT は上書き)。DIRECTORY は作業ディレクトリ。"
   (let ((argv (if (stringp command) (list "sh" "-c" command) command)))
     (sb-ext:run-program (first argv) (rest argv) :search t :wait nil
                         :input input :output output :if-output-exists :supersede
+                        :directory directory
                         :error nil :environment (child-environment))))
 
 ;;; ---------------------------------------------------------------- キーバインド
@@ -1099,7 +1103,8 @@ DOC はショートカット一覧 (Mod+Shift+/) に出す説明。"
         "ブラウザを開く (すでにあればフォーカス)")
   (bind "Mod+e" (lambda () (run-or-focus *editor-app-id* *editor*))
         "エディタを開く (すでにあればフォーカス)")
-  (bind "Mod+space" (lambda () (spawn *launcher*)) "ランチャーを開く")
+  ;; シンボルで渡す: launcher.lisp を読まない (それより前の) reload でも、ここでエラーにならないように
+  (bind "Mod+space" 'show-launcher "アプリのランチャーを開く (起動中ならフォーカスする)")
   (bind "Mod+Alt+p" #'cycle-output-mode "表示するモニターを切り替える (メインのみ / 両方 / サブのみ)")
   (bind "Mod+Shift+slash" #'show-help "このショートカット一覧を開く / 閉じる")
   (bind "Mod+colon" #'show-eval-prompt "Lisp の式を評価する")
