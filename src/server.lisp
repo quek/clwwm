@@ -282,6 +282,9 @@
   (color-array *background-color*
                (lambda (c) (wlr-scene-rect-create *scene* 8192 8192 c))))
 
+(defvar *client-max-buffer-size* (* 1024 1024)
+  "クライアントへ送るイベントをためておける量 (バイト)。これを超えるとそのクライアントとの接続を切る。起動時だけ効く。")
+
 (defvar *nested* nil "起動時にすでに Wayland / X11 の中にいた (ネスト実行) とき T。")
 
 (defun decide-mod ()
@@ -375,6 +378,10 @@ Chromium 系 (Vivaldi など) の描画がちらつく。レンダラとバッ�
   (apply-log-settings)                  ; init.lisp の *log-level* / *log-file* を反映
   (setf *xkb-context* (xkb-context-new 0))
   (setf *display* (wl-display-create))
+  ;; クライアントへ送るイベントをためる量の上限。libwayland の既定 (4KB) では、アプリが少し固まっている間に
+  ;; ポインタの動きなどで溢れ、そのアプリとの接続が切られてしまう (OBS が落ちた)。
+  ;; 新しく繋ぐクライアントから効く
+  (wl-display-set-default-max-buffer-size *display* *client-max-buffer-size*)
   (let ((loop (wl-display-get-event-loop *display*)))
     (cffi:with-foreign-object (session-out :pointer)
       (setf (cffi:mem-ref session-out :pointer) (cffi:null-pointer))

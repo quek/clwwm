@@ -27,6 +27,8 @@
 
 ;;; ---- libwayland-server
 (defwl "wl_display_create" wl-display-create :pointer)
+(defwl "wl_display_set_default_max_buffer_size" wl-display-set-default-max-buffer-size :void
+  (d :pointer) (size :size))
 (defwl "wl_display_destroy" wl-display-destroy :void (d :pointer))
 (defwl "wl_display_run" wl-display-run :void (d :pointer))
 (defwl "wl_display_terminate" wl-display-terminate :void (d :pointer))
