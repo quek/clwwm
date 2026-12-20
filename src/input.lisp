@@ -36,7 +36,8 @@ init.lisp で (setf *numlock* nil) にすれば off のまま。")
        (logior (cffi:mem-aref mods :uint32 2) (ash 1 idx))
        (cffi:mem-aref mods :uint32 3)))))
 
-(defvar *repeat-rate* 25)
+(declaim (type (integer 0 #x7fffffff) *repeat-rate*))
+(defvar *repeat-rate* 25 "キーリピートの回数/秒 (0 ならリピートしない)。wlr_keyboard の int32 に渡す")
 
 (defvar *repeat-delay* 600)
 
