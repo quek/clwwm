@@ -654,11 +654,18 @@ FN があればウィンドウを引数に呼ぶ。WORKSPACE は互換のため�
 ;;; 同じ組のウィンドウが次に浮動で開いたら、クライアントの希望より優先してそこに置く。
 ;;; (Wayland ではクライアントが自分の位置を知ることも決めることもできないので、覚えるのはコンポジタの役目)
 (defvar *remember-floating-geometry* t "NIL なら浮動ウィンドウの位置と大きさを覚えない。")
-(defvar *floating-geometry-file*
-  (merge-pathnames "clwwm/floating-geometry.lisp"
-                   (or (uiop:getenv-absolute-directory "XDG_STATE_HOME")
-                       (merge-pathnames ".local/state/" (user-homedir-pathname))))
-  "覚えた位置と大きさの保存先。再起動しても残る。NIL ならファイルに保存しない。")
+(defvar *floating-geometry-file* :default
+  "覚えた位置と大きさの保存先。再起動しても残る。NIL ならファイルに保存しない。
+:default なら XDG_STATE_HOME (なければ ~/.local/state) の clwwm/floating-geometry.lisp。")
+
+(defun floating-geometry-file ()
+  "保存先のパス (NIL なら保存しない)。:default のパスは使うときに決める
+(読み込んだときに決めると、Nix のビルド環境の HOME (/build) が実行ファイルに残ってしまう)。"
+  (if (eq *floating-geometry-file* :default)
+      (merge-pathnames "clwwm/floating-geometry.lisp"
+                       (or (uiop:getenv-absolute-directory "XDG_STATE_HOME")
+                           (merge-pathnames ".local/state/" (user-homedir-pathname))))
+      *floating-geometry-file*))
 (defvar *floating-geometry-limit* 200 "覚えておく組の数 (古いものから忘れる)。")
 (defvar *floating-geometry* :unloaded
   "覚えた外形: ((app-id title) x y w h) のリスト (新しい順)。:unloaded ならまだファイルから読んでいない。")
@@ -667,25 +674,26 @@ FN があればウィンドウを引数に呼ぶ。WORKSPACE は互換のため�
 
 (defun floating-geometry ()
   (when (eq *floating-geometry* :unloaded)
-    (setf *floating-geometry*
-          (or (and *floating-geometry-file* (probe-file *floating-geometry-file*)
-                   (handler-case
-                       (with-open-file (in *floating-geometry-file* :external-format :utf-8)
-                         (with-standard-io-syntax
-                           (let ((*read-eval* nil)) (read in nil nil))))
-                     (error (e) (log-line "clwwm: ~a を読めない: ~a" *floating-geometry-file* e) nil)))
-              '())))
+    (let ((file (floating-geometry-file)))
+      (setf *floating-geometry*
+            (or (and file (probe-file file)
+                     (handler-case
+                         (with-open-file (in file :external-format :utf-8)
+                           (with-standard-io-syntax
+                             (let ((*read-eval* nil)) (read in nil nil))))
+                       (error (e) (log-line "clwwm: ~a を読めない: ~a" file e) nil)))
+                '()))))
   *floating-geometry*)
 
 (defun save-floating-geometry ()
-  (when *floating-geometry-file*
-    (handler-case
-        (progn
-          (ensure-directories-exist *floating-geometry-file*)
-          (with-open-file (out *floating-geometry-file* :direction :output :if-exists :supersede
-                                                        :external-format :utf-8)
-            (with-standard-io-syntax (prin1 *floating-geometry* out) (terpri out))))
-      (error (e) (log-line "clwwm: ~a に書けない: ~a" *floating-geometry-file* e)))))
+  (let ((file (floating-geometry-file)))
+    (when file
+      (handler-case
+          (progn
+            (ensure-directories-exist file)
+            (with-open-file (out file :direction :output :if-exists :supersede :external-format :utf-8)
+              (with-standard-io-syntax (prin1 *floating-geometry* out) (terpri out))))
+        (error (e) (log-line "clwwm: ~a に書けない: ~a" file e))))))
 
 (defun remember-floating-geometry (w)
   "閉じる浮動ウィンドウ W の外形を覚える (全画面なら全画面にする前の外形)。"
