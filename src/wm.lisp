@@ -1099,7 +1099,7 @@ DOC はショートカット一覧 (Mod+Shift+/) に出す説明。"
         "ブラウザを開く (すでにあればフォーカス)")
   (bind "Mod+e" (lambda () (run-or-focus *editor-app-id* *editor*))
         "エディタを開く (すでにあればフォーカス)")
-  (bind "Mod+d" (lambda () (spawn *launcher*)) "ランチャーを開く")
+  (bind "Mod+space" (lambda () (spawn *launcher*)) "ランチャーを開く")
   (bind "Mod+Alt+p" #'cycle-output-mode "表示するモニターを切り替える (メインのみ / 両方 / サブのみ)")
   (bind "Mod+Shift+slash" #'show-help "このショートカット一覧を開く / 閉じる")
   (bind "Mod+colon" #'show-eval-prompt "Lisp の式を評価する")

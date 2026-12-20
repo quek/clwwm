@@ -27,7 +27,7 @@
 ;;; --- キーバインド ("Mod" は Alt (ネスト時) か Super (実機))
 (bind "Mod+b" (lambda () (spawn "firefox")) "Firefox を開く")
 ;; 不要な既定バインドを外す
-;; (unbind "Mod+d")
+;; (unbind "Mod+space")
 
 ;;; --- ウィンドウルール (app-id / タイトルの部分一致)
 (add-rule :app-id "pavucontrol" :floating t)
