@@ -163,7 +163,7 @@
      (let ((unlocked nil))
        (listen-until-destroy
         (sig lock +off-session-lock-destroy+)
-        (list (cons (sig lock +off-session-lock-new-surface+) #'handle-new-lock-surface)
+        (list (cons (sig lock +off-session-lock-new-surface+) 'handle-new-lock-surface)
               (cons (sig lock +off-session-lock-unlock+)
                     (fn0 (setf unlocked t)
                          (when (eq *lock* lock) (leave-lock)))))
@@ -177,4 +177,4 @@
 
 (defun setup-session-lock ()
   (add-listener (sig (wlr-session-lock-manager-v1-create *display*) +off-session-lock-manager-new-lock+)
-                #'handle-new-lock))
+                'handle-new-lock))

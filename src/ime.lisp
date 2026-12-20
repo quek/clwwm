@@ -231,8 +231,8 @@
         (listen-until-destroy
          (sig im +off-im-destroy+)
          (list (cons (sig im +off-im-commit+) (fn0 (relay-im-commit)))
-               (cons (sig im +off-im-new-popup+) #'handle-new-im-popup)
-               (cons (sig im +off-im-grab-keyboard+) #'handle-im-grab))
+               (cons (sig im +off-im-new-popup+) 'handle-new-im-popup)
+               (cons (sig im +off-im-grab-keyboard+) 'handle-im-grab))
          (lambda ()
            (setf *input-method* nil *im-grab* nil *im-grab-keyboard* nil)
            (update-im-popups)))
@@ -242,6 +242,6 @@
 
 (defun setup-ime ()
   (add-listener (sig (wlr-text-input-manager-v3-create *display*) +off-tim-text-input+)
-                #'handle-new-text-input)
+                'handle-new-text-input)
   (add-listener (sig (wlr-input-method-manager-v2-create *display*) +off-imm-input-method+)
-                #'handle-new-input-method))
+                'handle-new-input-method))
