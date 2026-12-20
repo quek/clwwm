@@ -62,23 +62,32 @@
     (setf *layer-focus* nil)
     (sync-keyboard-focus)))
 
+(defvar *popup-roots* (make-hash-table)
+  "popup の scene tree のアドレス → その popup の木の根 (toplevel / layer surface) の scene tree")
+
 (defun attach-popup (popup parent-tree)
-  "xdg popup を PARENT-TREE の下に置く。toplevel / layer surface 共通。"
+  "xdg popup を PARENT-TREE の下に置く。toplevel / layer surface 共通。
+PARENT-TREE は popup の場合もある (サブメニューなど、popup の子の popup)。"
   (let* ((base (cffi:mem-ref popup :pointer +off-popup-base+))
          (tree (wlr-scene-xdg-surface-create parent-tree base))
+         (key (cffi:pointer-address tree))
+         (root (or (gethash (cffi:pointer-address parent-tree) *popup-roots*) parent-tree))
          (surface (cffi:mem-ref base :pointer +off-xdg-surface-surface+)))
-    (setf (cffi:mem-ref base :pointer +off-xdg-surface-data+) tree)
+    (setf (cffi:mem-ref base :pointer +off-xdg-surface-data+) tree
+          (gethash key *popup-roots*) root)
     (listen-until-destroy
      (sig base +off-xdg-surface-destroy+)
      (list (cons (sig surface +off-surface-commit+)
                  (fn0 (when (cffi:mem-ref base :bool +off-xdg-surface-initial-commit+)
-                        (multiple-value-bind (rx ry) (node-coords parent-tree)
+                        (multiple-value-bind (rx ry) (node-coords root)
                           (multiple-value-bind (ax ay aw ah) (mon-box (monitor-at rx ry))
                             (with-box (b)
-                              ;; 制約ボックスは親 (ルート surface) の座標系で渡す必要がある
+                              ;; 制約ボックスは、直接の親ではなく木の根 (toplevel / layer surface) の
+                              ;; 座標系で渡す (wlroots が popup の位置を根からの位置に直して比べる)
                               (set-box b (- ax rx) (- ay ry) aw ah)
                               (wlr-xdg-popup-unconstrain-from-box popup b))))
-                        (wlr-xdg-surface-schedule-configure base))))))))
+                        (wlr-xdg-surface-schedule-configure base)))))
+     (lambda () (remhash key *popup-roots*)))))
 
 (defun handle-new-layer-surface (lsurface)
   (let ((output (cffi:mem-ref lsurface :pointer +off-lsurf-output+)))
