@@ -499,8 +499,8 @@ init.lisp で (setf *cursor-theme* \"...\")。実行中は (set-cursor-theme ...
                                             (cffi:mem-ref e :double +off-abs-event-x+)
                                             (cffi:mem-ref e :double +off-abs-event-y+))
                   (process-cursor-motion (cffi:mem-ref e :uint32 +off-abs-event-time+))))
-  (add-listener (sig *cursor* +off-cursor-button+) #'handle-cursor-button)
-  (add-listener (sig *cursor* +off-cursor-axis+) #'handle-cursor-axis)
+  (add-listener (sig *cursor* +off-cursor-button+) 'handle-cursor-button)
+  (add-listener (sig *cursor* +off-cursor-axis+) 'handle-cursor-axis)
   (add-listener (sig *cursor* +off-cursor-frame+)
                 (lambda (e) (declare (ignore e)) (wlr-seat-pointer-notify-frame *seat*)))
   ;; クライアントからのカーソル画像・クリップボード要求
