@@ -304,7 +304,8 @@
 (defvar *export-session-environment* :auto
   "起動時に WAYLAND_DISPLAY / XDG_CURRENT_DESKTOP / XDG_SESSION_TYPE を systemd --user と D-Bus の起動環境へ渡すか。
 ポータル (OBS の画面共有など) がこの環境を見て clwwm のセッションを判断する。
-:auto なら実機 (Wayland / X11 の中でない) のときだけ渡す。ネスト実行が、実機のセッションの環境を上書きしないため。
+:auto なら実機 (DRM バックエンドで、ログインセッションを持つ) のときだけ渡す。ネスト実行や headless での
+テストが、実機のセッションの環境を上書きしないため (上書きされると、テストを終えたあとポータルが繋がらなくなる)。
 T なら常に、NIL なら渡さない。")
 
 (defvar *session-target* "clwwm-session.target"
@@ -312,10 +313,11 @@ T なら常に、NIL なら渡さない。")
 (niri の niri.service にあたる。xdg-desktop-portal などは graphical-session.target が動いていないと起動しない)。
 NIL なら起動しない。ユニットがなければログに出すだけ。")
 
-(defun export-session-environment (nested)
-  "systemd --user と D-Bus の起動環境へ、このセッションの環境変数を渡し、*session-target* を起動する。
-NESTED は *nested* (ネスト実行か)。"
-  (when (if (eq *export-session-environment* :auto) (not nested) *export-session-environment*)
+(defun export-session-environment ()
+  "systemd --user と D-Bus の起動環境へ、このセッションの環境変数を渡し、*session-target* を起動する。"
+  (when (if (eq *export-session-environment* :auto)
+            (and *session* (not (cffi:null-pointer-p *session*)))
+            *export-session-environment*)
     (let ((vars "WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE"))
       (handler-case
           (sb-ext:run-program
@@ -457,7 +459,7 @@ Chromium 系 (Vivaldi など) の描画がちらつく。レンダラとバッ�
       (setenv "WAYLAND_DISPLAY" socket)
       (setenv "XDG_SESSION_TYPE" "wayland")
       (setenv "XDG_CURRENT_DESKTOP" "clwwm")
-      (export-session-environment *nested*)
+      (export-session-environment)
       (format t "clwwm: listening on WAYLAND_DISPLAY=~a (Mod = ~a)~%" socket
               (mod-name))
       (finish-output)
