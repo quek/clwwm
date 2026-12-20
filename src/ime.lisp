@@ -157,6 +157,10 @@
   "仮想キーボードを作ったクライアントを覚える。"
   (when client (setf (gethash (cffi:pointer-address kb) *virtual-keyboard-clients*) client)))
 
+(defun virtual-keyboard-p (kb)
+  "KB がクライアントの作った仮想キーボード (zwp_virtual_keyboard_v1) か。"
+  (nth-value 1 (gethash (cffi:pointer-address kb) *virtual-keyboard-clients*)))
+
 (defun ime-keyboard-removed (kb)
   (remhash (cffi:pointer-address kb) *virtual-keyboard-clients*)
   (when (and *im-grab-keyboard* (cffi:pointer-eq kb *im-grab-keyboard*))

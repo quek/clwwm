@@ -90,11 +90,18 @@ init.lisp で (setf *numlock* nil) にすれば off のまま。")
        (ime-keyboard-removed kb)
        (setf *keyboards* (remove kb *keyboards* :test #'cffi:pointer-eq))
        ;; seat のキーボードが消えるデバイスだったら、残りの 1 つに付け替える。NULL のままだと、
-       ;; そのあとに wl_keyboard を取ったクライアントは keymap をもらえず、modifiers で落ちる (slurp など)
+       ;; そのあとに wl_keyboard を取ったクライアントは keymap をもらえず、modifiers で落ちる (slurp など)。
+       ;; 物理キーボードを選ぶ (仮想キーボードは keymap が無いことがある)
        (when (and *keyboards* (cffi:pointer-eq (wlr-seat-get-keyboard *seat*) kb))
-         (wlr-seat-set-keyboard *seat* (first (last *keyboards*))))
+         (wlr-seat-set-keyboard *seat* (or (find-if-not #'virtual-keyboard-p *keyboards* :from-end t)
+                                           (first (last *keyboards*)))))
        (update-capabilities)))
-    (wlr-seat-set-keyboard *seat* kb)
+    ;; 仮想キーボードは、作られた時点では keymap が無い (クライアントがあとで設定する。
+    ;; noctalia のように設定しないままのものもある)。keymap の無いキーボードを seat に付けると、
+    ;; wlroots は全クライアントに keymap なし (NO_KEYMAP) を送ってしまう。仮想キーボードは、
+    ;; キーや修飾キーを送ってきたとき (handle-key / handle-modifiers) に seat に付ける。
+    (when (or (not virtual) (cffi:null-pointer-p (wlr-seat-get-keyboard *seat*)))
+      (wlr-seat-set-keyboard *seat* kb))
     (push kb *keyboards*)
     (update-capabilities)))
 
