@@ -68,6 +68,7 @@
                                     (clock-monotonic-timespec ts)
                                     (wlr-scene-output-send-frame-done scene-output ts))))))
        (refresh-monitors)
+       (restore-displaced-windows m)
        (log-line "clwwm: output ~a added" (mon-name m))
        t))))
 
@@ -79,11 +80,11 @@
       (remove-listener (mon-frame-listener m))
       (setf (mon-frame-listener m) nil)
       (refresh-monitors)
-      (destroy-layer-surfaces-on output)
+      ;; ウィンドウは、ほかに arrange が走るより前に移す。先に走ると (たとえばバーを片付けたときに)、
+      ;; M のウィンドウは元の場所を覚える前に、残りのモニターのフレームへ入れられてしまう
       (when *monitors*
-        (dolist (w (copy-list *windows*))
-          (when (equal (win-mon w) (mon-name m))
-            (move-to-monitor w (first *monitors*)))))
+        (displace-windows m (first *monitors*)))
+      (destroy-layer-surfaces-on output)
       (wlr-scene-output-destroy (mon-scene-output m))
       (setf (mon-scene-output m) nil)
       ;; レイアウトから外すと wl_output グローバルも消え、クライアント (bar など) が

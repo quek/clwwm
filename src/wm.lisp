@@ -999,6 +999,75 @@ PULL なら、最初から、フォーカス中のフレームへそのウィン
             (win-y w) (+ ay (floor (- ah (win-h w)) 2)))))
   (arrange))
 
+;;; Mod+Alt+P でモニターを切ると、そこのウィンドウは残りのモニターへ移る。そのとき元の場所を覚えておき、
+;;; モニターが戻ったら元のフレーム (と重なりの順) へ戻す。浮動ウィンドウはモニターの中での位置へ戻す。
+(defstruct (displaced (:conc-name dp-))
+  "移す前の場所。HOME は元のモニター名、FRAME と INDEX は元のフレームとその中の順番 (浮動なら NIL)、
+X Y は元のモニターの左上からの位置、W H は大きさ。DEST は移した先のモニター名。"
+  home frame index x y w h dest)
+
+(defvar *displaced* (make-hash-table :test 'eq :weakness :key)
+  "モニターを切ったために移したウィンドウ -> displaced")
+
+(defun displace-windows (from to)
+  "モニター FROM を切るために、そこのウィンドウをモニター TO へ移す。元の場所を覚えておく。
+FROM はもう *monitors* にないが、出力はまだレイアウトにある (位置を読める) うちに呼ぶ。
+先に全部を覚えてから移す (1 つ移すと arrange が走り、残りも TO のフレームへ入ってしまうため)。"
+  (let ((ws (remove-if-not (lambda (w) (equal (win-mon w) (mon-name from))) *windows*)))
+    (multiple-value-bind (mx my) (mon-box from)
+      (dolist (w ws)
+        (let ((f (win-frame w)))
+          (setf (gethash w *displaced*)
+                (make-displaced :home (mon-name from)
+                                :frame (and f (not (win-floating w)) f)
+                                :index (and f (position w (fr-wins f)))
+                                :x (- (win-x w) mx) :y (- (win-y w) my) :w (win-w w) :h (win-h w)
+                                :dest (mon-name to)))
+          (log-line "displace ~a: ~a -> ~a (frame ~a, index ~a~:[~;, floating~])"
+                    (win-app-id w) (mon-name from) (mon-name to)
+                    (and f (position f (fr-leaves (mon-root from)))) (and f (position w (fr-wins f)))
+                    (win-floating w)))))
+    (dolist (w ws) (move-to-monitor w to))))
+
+(defun frame-insert (w f index)
+  "W をフレーム F の INDEX 番目 (先頭が表示される) に入れる。"
+  (frame-remove w)
+  (let ((i (min index (length (fr-wins f)))))
+    (setf (fr-wins f) (append (subseq (fr-wins f) 0 i) (list w) (nthcdr i (fr-wins f)))
+          (gethash w *win-frames*) f)))
+
+(defun restore-displaced-windows (m)
+  "モニター M を切ったときに移したウィンドウを、M の元の場所へ戻す。
+移した先から別のモニターへ動かしたウィンドウ (と、元のフレームが消えたウィンドウのフレーム) はそのまま。"
+  (let ((moved '()))
+    (maphash (lambda (w d)
+               (when (equal (dp-home d) (mon-name m))
+                 (push (cons w d) moved)))
+             *displaced*)
+    ;; 元の順番の小さいものから入れると、重なりの順が元どおりになる
+    (setf moved (sort moved #'< :key (lambda (wd) (or (dp-index (cdr wd)) 0))))
+    (loop for (w . d) in moved
+          do (remhash w *displaced*)
+             (if (not (and (member w *windows*) (equal (win-mon w) (dp-dest d))))
+                 (log-line "restore ~a: skipped (now on ~a, moved to ~a)" (win-app-id w) (win-mon w) (dp-dest d))
+                 (progn
+                   (setf (win-mon w) (mon-name m)
+                         (win-last-geometry w) nil)
+                   (cond ((win-floating w)
+                          (multiple-value-bind (mx my) (mon-box m)
+                            (setf (win-x w) (+ mx (dp-x d)) (win-y w) (+ my (dp-y d))
+                                  (win-w w) (dp-w d) (win-h w) (dp-h d)))
+                          (log-line "restore ~a: floating on ~a" (win-app-id w) (mon-name m)))
+                         ((let ((f (dp-frame d)))
+                            (and f (fr-leaf-p f) (eq (fr-root f) (mon-root m))))
+                          (frame-insert w (dp-frame d) (dp-index d))
+                          (log-line "restore ~a: ~a frame ~a, index ~a" (win-app-id w) (mon-name m)
+                                    (position (dp-frame d) (fr-leaves (mon-root m))) (dp-index d)))
+                         (t (frame-add w (focus-frame m) :front nil)
+                            (log-line "restore ~a: frame gone, to the focused frame of ~a"
+                                      (win-app-id w) (mon-name m)))))))
+    (when moved (arrange))))
+
 (defun send-to-monitor (dir &optional (w (focused-or-nil)))
   "W を隣のモニターへ送る。"
   (let ((m (adjacent-monitor dir)))
