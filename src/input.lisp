@@ -386,6 +386,42 @@ init.lisp で (setf *numlock* nil) にすれば off のまま。")
        (wlr-seat-pointer-notify-motion *seat* time sx sy)))
     (values w surface)))
 
+;; ffi.lisp は reload されないので、ここで宣言する
+(defwl "wlr_seat_pointer_has_grab" wlr-seat-pointer-has-grab :bool (s :pointer))
+(defwl "wlr_seat_pointer_surface_has_focus" wlr-seat-pointer-surface-has-focus :bool
+  (s :pointer) (surface :pointer))
+
+(defvar *buttons-down* nil "client に押したと送って、まだ離していないボタン")
+
+(defvar *button-grab* nil
+  "implicit grab: ボタンを押したときのポインタフォーカスの (surface 原点x 原点y) (原点はレイアウト座標)。
+押している間は、カーソルが外へ出てもその surface に motion を送り続ける。")
+
+(defun send-button (time button state)
+  "BUTTON の押下 / 解放を client に送り、押しているボタンを数える。"
+  (if (= state +state-released+)
+      (setf *buttons-down* (remove button *buttons-down*))
+      (pushnew button *buttons-down*))
+  (wlr-seat-pointer-notify-button *seat* time button state))
+
+(defun begin-implicit-grab (surface sx sy cx cy)
+  "最初のボタンを押した: SURFACE がポインタフォーカスなら、離すまでそこに motion を送る。"
+  (when (and surface (null (rest *buttons-down*))
+             (wlr-seat-pointer-surface-has-focus *seat* surface))
+    (setf *button-grab* (list surface (- cx sx) (- cy sy)))))
+
+(defun implicit-grab-motion (cx cy time)
+  "implicit grab 中なら、押した surface の局所座標で motion を送って T を返す (外へ出たら負や幅超えの座標)。
+leave を送ると、client はボタンを押したまま座標を失う (Xwayland 上の X client はノブが跳ぶ)。
+drag (data device) などの seat の grab 中は wlroots の grab に任せる。surface が消えたら grab も終わり。"
+  (when *button-grab*
+    (destructuring-bind (surface ox oy) *button-grab*
+      (cond ((not (and *buttons-down* (wlr-seat-pointer-surface-has-focus *seat* surface)))
+             (setf *button-grab* nil))
+            ((not (wlr-seat-pointer-has-grab *seat*))
+             (wlr-seat-pointer-notify-motion *seat* time (- cx ox) (- cy oy))
+             t)))))
+
 (defun process-cursor-motion (time)
 
   (update-drag-icon)
@@ -412,6 +448,8 @@ init.lisp で (setf *numlock* nil) にすれば off のまま。")
                            (max 120 (round (+ gw (- cx (car (grab-start *grab*))))))
                            (max 80 (round (+ gh (- cy (cdr (grab-start *grab*)))))))))))
       (t
+       (when (implicit-grab-motion cx cy time)
+         (return-from process-cursor-motion))
        ;; カーソルのあるモニターが選択中のモニターになる
        (let ((m (monitor-at cx cy)))
          (when (and m (not (eq m *selmon*)))
@@ -426,21 +464,26 @@ init.lisp で (setf *numlock* nil) にすれば off のまま。")
         (state (cffi:mem-ref event :int +off-button-event-state+)))
     (cond
       ((= state +state-released+)
-       (if *grab*
-           (end-grab)
-           (wlr-seat-pointer-notify-button *seat* time button state)))
+       (cond (*grab* (end-grab))
+             (t
+              (send-button time button state)
+              ;; 全部離した: 押していた間に動いた先の surface へフォーカスを移す
+              (when (and *button-grab* (null *buttons-down*))
+                (setf *button-grab* nil)
+                (process-cursor-motion time)))))
       ((locked-p)
-       (wlr-seat-pointer-notify-button *seat* time button state))
+       (send-button time button state))
       ((ui-modal-active-p)
        (multiple-value-bind (cx cy) (cursor-pos)
          (ui-modal-handle-button cx cy)))
       (t
        (multiple-value-bind (cx cy) (cursor-pos)
-        (multiple-value-bind (w surface) (desktop-at cx cy)
+        (multiple-value-bind (w surface sx sy) (desktop-at cx cy)
          (if (and w (mod-held-p) (or (= button +btn-left+) (= button +btn-right+)))
              (begin-grab w (if (= button +btn-left+) :move :resize))
              (progn
-               (wlr-seat-pointer-notify-button *seat* time button state)
+               (send-button time button state)
+               (begin-implicit-grab surface sx sy cx cy)
                (focus-under-pointer w surface cx cy :click t)))))))))
 
 (defun handle-cursor-axis (event)
