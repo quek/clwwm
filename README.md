@@ -24,7 +24,7 @@ Common Lisp (SBCL) で書いた Wayland コンポジタ / ウィンドウマネ�
 ### 開発 (ネスト実行)
 
 ```sh
-nix develop            # SBCL + wlroots + 必要なライブラリ
+nix develop            # SBCL + wlroots + 必要なライブラリ (direnv なら初回に direnv allow するだけ。nixpkgs は OS の版になる)
 ./run.sh               # いまの Wayland/X11 セッションの中にウィンドウとして起動
 ```
 
