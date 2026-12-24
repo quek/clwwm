@@ -180,11 +180,15 @@
 
 ;;; ---------------------------------------------------------------- 候補窓
 (defun focus-surface-origin ()
-  "キーボードフォーカス中の surface の layout 座標 (values x y)。なければ NIL。"
-  (let ((tree (cond (*layer-focus* (ls-tree *layer-focus*))
-                    ((focused-or-nil) (win-tree *focused*)))))
-    (when tree
-      (node-coords tree))))
+  "キーボードフォーカス中の surface の原点の layout 座標 (values x y)。なければ NIL。
+ウィンドウのツリーの原点は xdg_surface の geometry の左上なので、surface の原点はそこから
+geometry の x, y (CSD の影などの余白) だけ左上にある。"
+  (cond (*layer-focus* (node-coords (ls-tree *layer-focus*)))
+        ((focused-or-nil)
+         (let ((geometry (cffi:inc-pointer (win-base *focused*) +off-xdg-surface-geometry+)))
+           (multiple-value-bind (x y) (node-coords (win-tree *focused*))
+             (values (- x (cffi:mem-aref geometry :int 0))
+                     (- y (cffi:mem-aref geometry :int 1))))))))
 
 (defun position-im-popup (entry)
   "候補窓を、有効な text-input のカーソル矩形の下 (入りきらなければ上) に置く。"
