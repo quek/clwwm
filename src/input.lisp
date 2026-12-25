@@ -287,17 +287,61 @@ init.lisp で (setf *numlock* nil) にすれば off のまま。")
   (and (null *grab*)
        (cffi:pointer-eq client (cffi:mem-ref *seat* :pointer +off-seat-focused-client+))))
 
-(defun begin-grab (w mode)
+;; grab 構造体のスロットは reload では増やせないので、リサイズの方向は別の変数に持つ
+(defvar *resize-direction* '(1 . 1)
+  "リサイズ中に動かす辺 (横 . 縦)。横は -1 = 左 / 0 = 動かさない / 1 = 右、縦は -1 = 上 / 0 = 動かさない / 1 = 下。")
+
+;; grovel の定数は reload で増やせないので、ここで宣言する (wlr_xdg_toplevel_resize_event)
+(cffi:defcstruct toplevel-resize-event
+  (toplevel :pointer) (seat :pointer) (serial :uint32) (edges :uint32))
+
+(defun resize-event-direction (event)
+  "client のリサイズ要求 EVENT の辺 (enum wlr_edges) を *resize-direction* の形にする。指定が無ければ NIL。"
+  (let ((edges (cffi:foreign-slot-value event '(:struct toplevel-resize-event) 'edges)))
+    (flet ((side (minus plus)
+             (cond ((logtest edges minus) -1) ((logtest edges plus) 1) (t 0))))
+      (let ((h (side 4 8)) (v (side 1 2))) ; 上 1、下 2、左 4、右 8
+        (unless (= 0 h v) (cons h v))))))
+
+(defun resize-direction-at (w cx cy)
+  "カーソル位置から、W のどの辺を動かすかを決める。縦横 3 等分の 9 マスで、端のマスはその辺や角、
+中央のマスは一番近い角。"
+  (flet ((side (pos size)
+           (cond ((< (* 3 pos) size) -1) ((>= (* 3 pos) (* 2 size)) 1) (t 0)))
+         (half (pos size) (if (< (* 2 pos) size) -1 1)))
+    (let* ((px (- cx (win-x w))) (py (- cy (win-y w)))
+           (h (side px (win-w w))) (v (side py (win-h w))))
+      (if (= 0 h v)
+          (cons (half px (win-w w)) (half py (win-h w)))
+          (cons h v)))))
+
+(defun resize-cursor-name (direction)
+  (destructuring-bind (h . v) direction
+    (format nil "~a~a-resize" (case v (-1 "n") (1 "s") (t "")) (case h (-1 "w") (1 "e") (t "")))))
+
+(defun resize-geometry (geo direction dx dy)
+  "開始時の外形 GEO (x y w h) の DIRECTION の辺を (DX DY) 動かした (values x y w h)。反対側の辺は動かない。"
+  (destructuring-bind (x y w h) geo
+    (flet ((axis (pos size side delta min)
+             (let ((new (if (= side 0) size (max min (round (+ size (* side delta)))))))
+               (values (if (= side -1) (- (+ pos size) new) pos) new))))
+      (multiple-value-bind (nx nw) (axis x w (car direction) dx 120)
+        (multiple-value-bind (ny nh) (axis y h (cdr direction) dy 80)
+          (values nx ny nw nh))))))
+
+(defun begin-grab (w mode &optional direction)
+  "W の移動 / リサイズを始める。DIRECTION はリサイズの方向 (*resize-direction* の形。NIL ならカーソル位置で決める)。"
   (when (and w (not (locked-p)) (win-mapped w) (visible-p w) (not (win-fullscreen w)))
     (multiple-value-bind (cx cy) (cursor-pos)
       (unless (win-floating w) (set-floating w t))
       (setf *grab* (make-grab :mode mode :win w
                               :dx (- cx (win-x w)) :dy (- cy (win-y w))
                               :start (cons cx cy)
-                              :geo (list (win-x w) (win-y w) (win-w w) (win-h w))))
+                              :geo (list (win-x w) (win-y w) (win-w w) (win-h w)))
+            *resize-direction* (or direction (resize-direction-at w cx cy)))
       (focus-window w)
       (wlr-seat-pointer-notify-clear-focus *seat*)
-      (set-cursor-image (if (eq mode :move) "grabbing" "se-resize"))
+      (set-cursor-image (if (eq mode :move) "grabbing" (resize-cursor-name *resize-direction*)))
       (arrange))))
 
 (defun end-grab ()
@@ -451,10 +495,10 @@ drag (data device) などの seat の grab 中は wlroots の grab に任せる�
       (:resize
        (let ((w (grab-win *grab*)))
          (when (win-mapped w)
-           (destructuring-bind (gx gy gw gh) (grab-geo *grab*)
-             (set-geometry w gx gy
-                           (max 120 (round (+ gw (- cx (car (grab-start *grab*))))))
-                           (max 80 (round (+ gh (- cy (cdr (grab-start *grab*)))))))))))
+           (multiple-value-bind (x y width height)
+               (resize-geometry (grab-geo *grab*) *resize-direction*
+                                (- cx (car (grab-start *grab*))) (- cy (cdr (grab-start *grab*))))
+             (set-geometry w x y width height)))))
       (t
        (when (implicit-grab-motion cx cy time)
          (return-from process-cursor-motion))
