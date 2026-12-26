@@ -35,6 +35,9 @@
 (add-rule :title "Picture-in-Picture" :floating t)
 ;; 任意の処理: (add-rule :app-id "foo" :fn (lambda (w) ...))
 
+;;; --- 猫: カーソルを追いかける (oneko)。実行中は Mod+: の入力欄から (toggle-neko) で出し入れできる
+;; (push 'show-neko *startup-hooks*)
+
 ;;; --- 起動時に走らせるもの (バー、壁紙など)
 (push (lambda ()
         (spawn "swaybg -c '#1a1e2e'")

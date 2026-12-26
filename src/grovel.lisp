@@ -375,3 +375,5 @@
 (constant (+off-lock-surface-destroy+ "CLWWM_OFF_LOCK_SURFACE_DESTROY"))
 (define "CLWWM_SIZEOF_WLR_BUFFER" "sizeof(struct wlr_buffer)")
 (constant (+sizeof-wlr-buffer+ "CLWWM_SIZEOF_WLR_BUFFER"))
+(define "CLWWM_OFF_SCENE_BUFFER_ACCEPTS_INPUT" "offsetof(struct wlr_scene_buffer, point_accepts_input)")
+(constant (+off-scene-buffer-accepts-input+ "CLWWM_OFF_SCENE_BUFFER_ACCEPTS_INPUT"))

@@ -123,6 +123,20 @@ NixOS でセッションとして使う例:
 - 設定: `*remember-floating-geometry*` (NIL で覚えない)、`*floating-geometry-file*` (保存先。NIL ならファイルに保存しない)、
   `*floating-geometry-limit*` (覚えておく組の数、既定 200。古いものから忘れる)
 
+### 猫
+
+`Mod+:` の入力欄で `(toggle-neko)` と打つと、カーソルを追いかける猫が出る (もう一度でしまう)。
+X11 の [oneko](https://github.com/IreneKnapp/oneko) は xwayland-satellite の上では動けない
+(ウィンドウが自分の位置を動かせず、Wayland のウィンドウの上のカーソルも見えない) ので、clwwm 自身が描く。
+
+- 起動時から出すには、`init.lisp` に `(push 'show-neko *startup-hooks*)`
+- クリックは猫を素通りして、下のウィンドウに届く。全画面のウィンドウの上にも出る
+- 寝ている間は何も描き直さない (タイマーも止まる)
+- 設定: `*neko-speed*` `*neko-interval*` `*neko-idle*` `*neko-scale*` `*neko-line-color*` `*neko-fur-color*`
+
+猫の絵と動きは oneko によるものです (原作 xneko: Masayuki Koba 氏、oneko: Tatsuya Kato 氏、1.2.6: Irene Knapp 氏)。
+oneko は README で PDS (パブリックドメイン) とされています。
+
 ## 日本語入力
 
 fcitx5 (+ fcitx5-mozc など) を使う。コンポジタは text-input-v3 (アプリ側) と input-method-v2 (IME 側) を中継し、
@@ -151,6 +165,7 @@ Mod を使うキーバインドはコンポジタが先に処理するので、I
 | `src/launcher.lisp` | `Mod+space` のアプリのランチャー (`.desktop` を読む、起動中ならフォーカス) |
 | `src/help.lisp` | `Mod+Shift+/` のショートカット一覧 |
 | `src/prompt.lisp` | `Mod+:` の式の入力欄と評価 |
+| `src/neko.lisp` / `src/neko-sprites.lisp` | カーソルを追いかける猫と、その絵 (oneko のもの) |
 | `src/ime.lisp` | text-input-v3 ⇄ input-method-v2 の中継、IME のキーボードグラブ、候補窓 |
 | `src/input.lisp` | seat、キーボード、ポインタ、マウスグラブ、DnD |
 | `src/layer.lisp` | layer-shell、ポップアップ |

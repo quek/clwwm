@@ -475,8 +475,8 @@ drag (data device) などの seat の grab 中は wlroots の grab に任せる�
              t)))))
 
 (defun process-cursor-motion (time)
-
   (update-drag-icon)
+  (cursor-moved)
   (multiple-value-bind (cx cy) (cursor-pos)
     (when (locked-p)
       ;; ロック中: カーソルのあるモニターのロック surface にキーボードも渡す

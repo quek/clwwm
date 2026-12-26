@@ -40,6 +40,8 @@
      (:file "help")
      (:file "prompt")
      (:file "screenshot")
+     (:file "neko-sprites")
+     (:file "neko")
      (:file "input")
      (:file "layer")
      (:file "lock")

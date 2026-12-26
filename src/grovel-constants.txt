@@ -178,3 +178,4 @@
 +off-lock-surface-surface+|offsetof(struct wlr_session_lock_surface_v1, surface)
 +off-lock-surface-destroy+|offsetof(struct wlr_session_lock_surface_v1, events.destroy)
 +sizeof-wlr-buffer+|sizeof(struct wlr_buffer)
++off-scene-buffer-accepts-input+|offsetof(struct wlr_scene_buffer, point_accepts_input)

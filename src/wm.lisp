@@ -472,6 +472,12 @@ W がフレームの裏にいれば、そのフレームの前面に出す。"
 (defun point-in-rect-p (px py x y w h)
   (and (<= x px) (< px (+ x w)) (<= y py) (< py (+ y h))))
 
+(defvar *cursor-moved-hook* nil
+  "カーソルが動くたびに (マウスでも、キー操作によるワープでも) 引数なしで呼ばれる関数。NIL なら何もしない。")
+
+(defun cursor-moved ()
+  (when *cursor-moved-hook* (funcall *cursor-moved-hook*)))
+
 (defun warp-cursor-into (x y w h)
   "カーソルが矩形 (x y w h) の外にあれば、矩形の中央へ移し、その下の surface へポインタを送り直す。
 フォーカスは動かさない (キー操作で決めたフォーカスを、まだ古い大きさで描いているウィンドウの上に
@@ -482,6 +488,7 @@ W がフレームの裏にいれば、そのフレームの前面に出す。"
                        (float (+ x (floor w 2)) 1d0)
                        (float (+ y (floor h 2)) 1d0))
       (update-drag-icon)
+      (cursor-moved)
       (multiple-value-bind (nx ny) (cursor-pos)
         (update-pointer-focus nx ny 0)))))
 
@@ -983,6 +990,7 @@ PULL なら、最初から、フォーカス中のフレームへそのウィン
       (multiple-value-bind (x y w h) (mon-box m)
         (wlr-cursor-warp *cursor* (cffi:null-pointer)
                          (float (+ x (floor w 2)) 1d0) (float (+ y (floor h 2)) 1d0)))
+      (cursor-moved)
       (refocus))))
 
 (defun move-to-monitor (w m)
