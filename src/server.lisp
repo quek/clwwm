@@ -198,6 +198,32 @@
        (schedule-arrange-layers)))
     (schedule-apply-output-mode)))
 
+;;; ---------------------------------------------------------------- ウィンドウのアイコン (xdg-toplevel-icon-v1)
+;; 受け取って持っておくだけで、まだどこにも表示しない。
+;; ffi.lisp は reload されないので、ここで宣言する
+(defwl "wlr_xdg_toplevel_icon_manager_v1_create" wlr-xdg-toplevel-icon-manager-v1-create :pointer
+  (d :pointer) (version :uint32))
+(defwl "wlr_xdg_toplevel_icon_v1_ref" wlr-xdg-toplevel-icon-v1-ref :pointer (icon :pointer))
+(defwl "wlr_xdg_toplevel_icon_v1_unref" wlr-xdg-toplevel-icon-v1-unref :void (icon :pointer))
+
+;; win 構造体のスロットは reload では増やせないので、別の表に持つ
+(defvar *toplevel-icons* (make-hash-table :test 'eql)
+  "wlr_xdg_toplevel のアドレス -> wlr_xdg_toplevel_icon_v1 (参照を 1 つ持っている)。アイコンのないものは載せない。")
+
+(defun set-toplevel-icon (toplevel icon)
+  "TOPLEVEL のアイコンを ICON にする (NULL なら、なしに戻す)。前のアイコンの参照は手放す。"
+  (let* ((key (cffi:pointer-address toplevel))
+         (old (gethash key *toplevel-icons*)))
+    ;; 同じアイコンがもう一度来ても途中で解放されないよう、先に新しい方を参照する
+    (if (cffi:null-pointer-p icon)
+        (remhash key *toplevel-icons*)
+        (setf (gethash key *toplevel-icons*) (wlr-xdg-toplevel-icon-v1-ref icon)))
+    (when old (wlr-xdg-toplevel-icon-v1-unref old))))
+
+(defun handle-set-icon (event)
+  (set-toplevel-icon (cffi:mem-ref event :pointer +off-set-icon-event-toplevel+)
+                     (cffi:mem-ref event :pointer +off-set-icon-event-icon+)))
+
 ;;; ---------------------------------------------------------------- toplevel
 (defun make-borders (container)
   ;; 8 本: 四隅それぞれの横棒と縦棒 (place-border-rects)
@@ -246,6 +272,7 @@
               (lambda (event)
                 (when (win-mapped w) (begin-grab w :resize (resize-event-direction event))))))
        (lambda ()
+         (set-toplevel-icon toplevel (cffi:null-pointer))
          (unmanage-window w)
          (remhash (cffi:pointer-address container) *container-table*)
          (wlr-scene-node-destroy container))))))
@@ -453,7 +480,9 @@ Chromium 系 (Vivaldi など) の描画がちらつく。レンダラとバッ�
       (add-listener (sig xdg-shell +off-xdg-shell-new-popup+) 'handle-new-popup)
       (add-listener (sig (wlr-layer-shell-v1-create *display* 4) +off-layer-shell-new-surface+)
                     'handle-new-layer-surface)
-      (add-listener (sig deco-mgr +off-decoration-manager-new+) 'handle-new-decoration))
+      (add-listener (sig deco-mgr +off-decoration-manager-new+) 'handle-new-decoration)
+      (add-listener (sig (wlr-xdg-toplevel-icon-manager-v1-create *display* 1) +off-icon-manager-set-icon+)
+                    'handle-set-icon))
     (let ((socket (wl-display-add-socket-auto *display*)))
       (unless socket (error "failed to add wayland socket"))
       (unless (wlr-backend-start *backend*) (error "wlr_backend_start failed"))

@@ -179,3 +179,6 @@
 +off-lock-surface-destroy+|offsetof(struct wlr_session_lock_surface_v1, events.destroy)
 +sizeof-wlr-buffer+|sizeof(struct wlr_buffer)
 +off-scene-buffer-accepts-input+|offsetof(struct wlr_scene_buffer, point_accepts_input)
++off-icon-manager-set-icon+|offsetof(struct wlr_xdg_toplevel_icon_manager_v1, events.set_icon)
++off-set-icon-event-toplevel+|offsetof(struct wlr_xdg_toplevel_icon_manager_v1_set_icon_event, toplevel)
++off-set-icon-event-icon+|offsetof(struct wlr_xdg_toplevel_icon_manager_v1_set_icon_event, icon)

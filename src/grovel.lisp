@@ -10,7 +10,7 @@
          "wlr/types/wlr_seat.h" "wlr/types/wlr_xdg_shell.h"
          "wlr/types/wlr_cursor.h" "wlr/types/wlr_keyboard.h"
          "wlr/types/wlr_pointer.h" "wlr/types/wlr_input_device.h"
-         "wlr/types/wlr_xcursor_manager.h" "wlr/types/wlr_linux_drm_syncobj_v1.h" "wlr/types/wlr_pointer_constraints_v1.h" "wlr/types/wlr_xdg_activation_v1.h" "wlr/types/wlr_relative_pointer_v1.h" "wlr/types/wlr_xdg_decoration_v1.h"
+         "wlr/types/wlr_xcursor_manager.h" "wlr/types/wlr_linux_drm_syncobj_v1.h" "wlr/types/wlr_pointer_constraints_v1.h" "wlr/types/wlr_xdg_activation_v1.h" "wlr/types/wlr_relative_pointer_v1.h" "wlr/types/wlr_xdg_decoration_v1.h" "wlr/types/wlr_xdg_toplevel_icon_v1.h"
          "wlr/types/wlr_cursor_shape_v1.h" "wlr/types/wlr_layer_shell_v1.h" "wlr/types/wlr_virtual_keyboard_v1.h" "wlr/types/wlr_virtual_pointer_v1.h"
          "wlr/types/wlr_text_input_v3.h" "wlr/types/wlr_input_method_v2.h" "wlr/types/wlr_session_lock_v1.h" "wlr/types/wlr_buffer.h"
          "wlr/util/box.h" "wlr/util/log.h")
@@ -377,3 +377,9 @@
 (constant (+sizeof-wlr-buffer+ "CLWWM_SIZEOF_WLR_BUFFER"))
 (define "CLWWM_OFF_SCENE_BUFFER_ACCEPTS_INPUT" "offsetof(struct wlr_scene_buffer, point_accepts_input)")
 (constant (+off-scene-buffer-accepts-input+ "CLWWM_OFF_SCENE_BUFFER_ACCEPTS_INPUT"))
+(define "CLWWM_OFF_ICON_MANAGER_SET_ICON" "offsetof(struct wlr_xdg_toplevel_icon_manager_v1, events.set_icon)")
+(constant (+off-icon-manager-set-icon+ "CLWWM_OFF_ICON_MANAGER_SET_ICON"))
+(define "CLWWM_OFF_SET_ICON_EVENT_TOPLEVEL" "offsetof(struct wlr_xdg_toplevel_icon_manager_v1_set_icon_event, toplevel)")
+(constant (+off-set-icon-event-toplevel+ "CLWWM_OFF_SET_ICON_EVENT_TOPLEVEL"))
+(define "CLWWM_OFF_SET_ICON_EVENT_ICON" "offsetof(struct wlr_xdg_toplevel_icon_manager_v1_set_icon_event, icon)")
+(constant (+off-set-icon-event-icon+ "CLWWM_OFF_SET_ICON_EVENT_ICON"))

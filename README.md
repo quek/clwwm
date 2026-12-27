@@ -13,7 +13,7 @@ Common Lisp (SBCL) で書いた Wayland コンポジタ / ウィンドウマネ�
 - Mod+マウスドラッグでの移動・リサイズ、フォーカス追従、クリックでフォーカス
 - キーバインド / ウィンドウルール / 起動フックを Lisp で設定 (`~/.config/clwwm/init.lisp`)
 - Swank REPL (既定 `127.0.0.1:4005`)。評価はコンポジタのメインスレッド上で行われる
-- プロトコル: xdg-shell、xdg-decoration (サーバ側)、layer-shell (waybar / fuzzel / swaybg 等)、
+- プロトコル: xdg-shell、xdg-decoration (サーバ側)、xdg-toplevel-icon (受け取るだけで、まだ表示しない)、layer-shell (waybar / fuzzel / swaybg 等)、
   xdg-output、primary-selection、data-control (wl-clipboard)、wp-cursor-shape、viewporter、
   single-pixel-buffer、screencopy (grim)、xdg-foreign (v1 / v2。別プロセスのウィンドウを親にする)、ext-session-lock (Noctalia / swaylock などの画面ロック。ロッククライアントが落ちてもロックしたまま、REPL の `(force-unlock)` で解ける)、virtual keyboard / pointer (wtype / wlrctl)、DnD、
   text-input-v3 / input-method-v2 (fcitx5 などによる日本語入力。[後述](#日本語入力))
