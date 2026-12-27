@@ -83,11 +83,12 @@ Nix でビルドした実行ファイルは、ビルド時のソースを抱え�
   (let ((dir (source-dir)))
     (dolist (f *reload-files*)
       (load (merge-pathnames (format nil "~a.lisp" f) dir)))
-    ;; キーバインドは状態なので、既定 → 設定ファイルの順に作り直す。
+    ;; キーバインドは状態なので、既定 → 設定ファイルの順に作り直す。defcmd のコマンドも、消したものが残らないように空にする。
     ;; 起動フックは再登録しても走らない (起動時だけ) ので捨てる。表示モードは今のまま保つ。
     (let ((*startup-hooks* *startup-hooks*)
           (mode *output-mode*))
       (install-default-bindings)
+      (setf *commands* '())
       (load-user-config)
       (setf *output-mode* mode))
     (arrange-layers)

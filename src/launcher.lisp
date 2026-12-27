@@ -1,4 +1,4 @@
-;;;; Mod+space のランチャー: .desktop のアプリを選んで起動する (clwwm 自身が描く: ui.lisp)
+;;;; Mod+space のランチャー: .desktop のアプリや defcmd のコマンドを選んで実行する (clwwm 自身が描く: ui.lisp)
 ;;;;
 ;;;; すでにそのアプリのウィンドウがあれば、新しく起動せずにそれをフォーカスする (run-or-focus と同じ)。
 ;;;; 文字を打つと絞り込み (picker.lisp の fuzzy-match)、上下 / Tab で選んで Enter、Esc でやめる。
@@ -11,6 +11,37 @@
   '("sh" "bash" "env" "xdg-open" "gio" "gtk-launch" "flatpak" "steam" "wine" "nix" "nix-shell" "nixGL")
   "別のプログラムを起動するだけのコマンド。Exec がこれで始まるアプリは、実行ファイル名ではウィンドウを探さない
 (Steam のゲームが Steam 本体のウィンドウにフォーカスしてしまうため)。")
+
+;;; ---------------------------------------------------------------- コマンド (defcmd)
+(defstruct (command (:conc-name cmd-))
+  "defcmd で定義したコマンド。NAME は一覧に出す名前、DOC は説明 (なければ空文字列)、FN は引数なしの関数。"
+  name doc fn)
+
+(defvar *commands* '() "defcmd で定義したコマンド (定義した順)")
+
+(defun register-command (name doc fn)
+  "コマンドを登録する。同じ名前のものがあれば、その位置で置き換える。"
+  (let* ((new (make-command :name name :doc doc :fn fn))
+         (old (member name *commands* :key #'cmd-name :test #'string=)))
+    (if old
+        (setf (car old) new)
+        (setf *commands* (append *commands* (list new))))
+    name))
+
+(defmacro defcmd (name lambda-list &body body)
+  "ランチャー (Mod+space) から実行できるコマンドを定義する。BODY の先頭の文字列は説明で、一覧に出て絞り込みにも使う。
+例: (defcmd neko () \"猫を出す / しまう\" (toggle-neko))
+関数は定義しない (名前が clwwm や CL の関数と同じでもよいように)。引数は取れない。"
+  (when lambda-list
+    (error "defcmd ~a: コマンドは引数を取れない: ~s" name lambda-list))
+  (let ((doc (if (and (stringp (first body)) (rest body)) (pop body) "")))
+    `(register-command ,(string-downcase name) ,doc (lambda () ,@body))))
+
+(defun run-command (command)
+  "COMMAND を実行する。エラーはログに出すだけで、コンポジタは止めない。"
+  (log-line "launcher: command ~a" (cmd-name command))
+  (handler-case (funcall (cmd-fn command))
+    (serious-condition (e) (log-line "launcher: command ~a: ~a" (cmd-name command) e))))
 
 ;;; ---------------------------------------------------------------- .desktop を読む
 ;;; Desktop Entry Specification (freedesktop.org) の、ランチャーに要る部分だけ。
@@ -226,35 +257,40 @@ io.github.foo.bar のような逆ドメイン形式なら、最後の部分 (bar
 
 ;;; ---------------------------------------------------------------- 一覧
 (defstruct (ln-match (:conc-name lm-))
-  "絞り込んだ結果の 1 行。WIN はそのアプリの起動中のウィンドウ (開いたときのもの)。
+  "絞り込んだ結果の 1 行。APP はアプリ (desktop-app) かコマンド (command)。WIN はそのアプリの起動中のウィンドウ (開いたときのもの)。
 NAME-HITS / SUB-HITS は一致した文字の位置。SCORE が小さいほど上。"
   app win name-hits sub-hits score)
 
-(defvar *ln-apps* '() "開いたときの候補 (ln-match の雛形: 起動中を直近に使った順、それ以外は名前順)")
+(defvar *ln-apps* '() "開いたときの候補 (ln-match の雛形: 起動中のアプリを直近に使った順、コマンドを定義順、残りのアプリを名前順)")
 (defvar *ln-line* (make-ui-line) "入力欄 (絞り込む文字列)")
 (defvar *ln-matches* #() "*ln-line* の文字列で絞り込んだ候補 (vector)")
 (defvar *ln-selected* 0)
 (defvar *ln-top* 0 "見えている先頭の位置 (スクロール)")
 (defvar *ln-panel* (make-ui-panel))
 
+(defun ln-texts (entry)
+  "ENTRY (desktop-app か command) の名前、説明、検索用の文字列。"
+  (if (command-p entry)
+      (values (cmd-name entry) (cmd-doc entry) "")
+      (values (app-name entry) (app-sub entry) (app-search entry))))
+
 (defun ln-match-app (base terms)
-  "BASE (ln-match) のアプリが語 TERMS の全部に一致すれば、一致の位置と点数を入れた ln-match を返す。
+  "BASE (ln-match) のアプリかコマンドが語 TERMS の全部に一致すれば、一致の位置と点数を入れた ln-match を返す。
 語ごとに、名前・説明・検索用の文字列 (英語名や実行ファイル名。色は付けない) のうち狭く一致するものを使う。"
-  (let* ((app (lm-app base))
-         (name (app-name app)) (sub (app-sub app)) (search (app-search app))
-         (name-hits '()) (sub-hits '()) (score 0))
-    (dolist (term terms (make-ln-match :app app :win (lm-win base)
-                                       :name-hits name-hits :sub-hits sub-hits :score score))
-      (multiple-value-bind (nh nspan) (fuzzy-match term name)
-        (multiple-value-bind (hh hspan) (fuzzy-match term search)
-          (multiple-value-bind (sh sspan) (fuzzy-match term sub)
-            (cond ((and nh (or (null hh) (<= nspan hspan)))
-                   (setf name-hits (union name-hits nh))
-                   (incf score (+ (* 10 nspan) (first nh))))
-                  (hh (incf score (+ (* 10 hspan) (first hh) 5)))
-                  (sh (setf sub-hits (union sub-hits sh))
-                      (incf score (+ (* 10 sspan) (first sh) 20)))
-                  (t (return nil)))))))))
+  (multiple-value-bind (name sub search) (ln-texts (lm-app base))
+    (let ((name-hits '()) (sub-hits '()) (score 0))
+      (dolist (term terms (make-ln-match :app (lm-app base) :win (lm-win base)
+                                         :name-hits name-hits :sub-hits sub-hits :score score))
+        (multiple-value-bind (nh nspan) (fuzzy-match term name)
+          (multiple-value-bind (hh hspan) (fuzzy-match term search)
+            (multiple-value-bind (sh sspan) (fuzzy-match term sub)
+              (cond ((and nh (or (null hh) (<= nspan hspan)))
+                     (setf name-hits (union name-hits nh))
+                     (incf score (+ (* 10 nspan) (first nh))))
+                    (hh (incf score (+ (* 10 hspan) (first hh) 5)))
+                    (sh (setf sub-hits (union sub-hits sh))
+                        (incf score (+ (* 10 sspan) (first sh) 20)))
+                    (t (return nil))))))))))
 
 (defun ln-filter ()
   (let* ((terms (remove "" (uiop:split-string (line-text *ln-line*) :separator " ") :test #'string=))
@@ -282,16 +318,18 @@ NAME-HITS / SUB-HITS は一致した文字の位置。SCORE が小さいほど�
     (ui-fill-rect cr pad (+ pad (pk-row-h) 3) (- width (* 2 pad)) 1 *ui-dim-color*)))
 
 (defun ln-draw-row (cr match ry width selected)
-  "候補 1 行: 名前 (幅の 1/3)、説明、右端に「起動中」。"
-  (let* ((pad +pk-pad+) (app (lm-app match)) (ty (+ ry 4))
+  "候補 1 行: 名前 (幅の 1/3)、説明、右端に「起動中」か「コマンド」。"
+  (let* ((pad +pk-pad+) (entry (lm-app match)) (ty (+ ry 4))
          (name-w (floor (- width (* 2 pad)) 3))
          (tail-w (progn
                    (when selected
                      (ui-fill-rect cr (- pad 6) ry (- width (* 2 (- pad 6))) (pk-row-h) *ui-selection-color* :radius 6))
-                   (if (lm-win match) (ui-text cr "起動中" (- width pad) ty :right t :color *ui-dim-color*) 0))))
-    (ui-text cr (app-name app) pad ty :width (- name-w 12) :hits (lm-name-hits match))
-    (ui-text cr (app-sub app) (+ pad name-w) ty :color *ui-dim-color*
-             :width (- width (* 2 pad) name-w tail-w 16) :hits (lm-sub-hits match))))
+                   (let ((tail (cond ((lm-win match) "起動中") ((command-p entry) "コマンド"))))
+                     (if tail (ui-text cr tail (- width pad) ty :right t :color *ui-dim-color*) 0)))))
+    (multiple-value-bind (name sub) (ln-texts entry)
+      (ui-text cr name pad ty :width (- name-w 12) :hits (lm-name-hits match))
+      (ui-text cr sub (+ pad name-w) ty :color *ui-dim-color*
+               :width (- width (* 2 pad) name-w tail-w 16) :hits (lm-sub-hits match)))))
 
 (defun ln-render ()
   (let* ((n (length *ln-matches*))
@@ -313,10 +351,14 @@ NAME-HITS / SUB-HITS は一致した文字の位置。SCORE が小さいほど�
   (line-set *ln-line* ""))
 
 (defun launcher-choose (index &key new pull)
-  "候補 INDEX のアプリを、フォーカスするか起動して閉じる。"
+  "閉じて、候補 INDEX のアプリをフォーカスするか起動する。コマンドなら実行する (NEW と PULL は関係ない)。"
   (let ((match (and (< -1 index (length *ln-matches*)) (aref *ln-matches* index))))
     (ui-modal-close)
-    (when match (launch-or-focus (lm-app match) :new new :pull pull))))
+    (when match
+      (let ((entry (lm-app match)))
+        (if (command-p entry)
+            (run-command entry)
+            (launch-or-focus entry :new new :pull pull))))))
 
 (defun launcher-update (&key (selected *ln-selected*) refilter)
   (setf *ln-selected* selected)
@@ -328,18 +370,20 @@ NAME-HITS / SUB-HITS は一致した文字の位置。SCORE が小さいほど�
   (or (position w *mru*) (+ (length *mru*) (or (position w *windows*) 0))))
 
 (defun ln-start ()
-  "アプリを読んで一覧を出す。起動中のものを直近に使った順で先に並べる。"
+  "アプリを読んで一覧を出す。起動中のアプリ (直近に使った順)、コマンド、残りのアプリの順に並べる。"
   (let* ((bases (mapcar (lambda (app) (make-ln-match :app app :win (app-window app) :score 0))
                         (load-desktop-apps)))
          (running (stable-sort (remove-if-not #'lm-win bases) #'< :key (lambda (m) (mru-rank (lm-win m))))))
     (setf *ln-top* 0 *ln-selected* 0
-          *ln-apps* (append running (remove-if #'lm-win bases))))
+          *ln-apps* (append running
+                            (mapcar (lambda (c) (make-ln-match :app c :score 0)) *commands*)
+                            (remove-if #'lm-win bases))))
   (ln-filter)
   (ln-clamp-selection)
   (ln-render))
 
 (defun show-launcher ()
-  "アプリのランチャーを出す。開いていれば閉じる。"
+  "アプリとコマンドのランチャーを出す。開いていれば閉じる。"
   (ui-modal-toggle (make-ui-modal :name 'launcher :on-key 'launcher-handle-key :on-button 'launcher-handle-button
                                   :on-close 'ln-teardown :panel *ln-panel*)
                    'ln-start))

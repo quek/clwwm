@@ -30,12 +30,17 @@
 ;; 不要な既定バインドを外す
 ;; (unbind "Mod+o")
 
+;;; --- コマンド: ランチャー (Mod+space) から名前で実行できる。先頭の文字列は一覧に出す説明
+(defcmd neko ()
+  "猫を出す / しまう"
+  (toggle-neko))
+
 ;;; --- ウィンドウルール (app-id / タイトルの部分一致)
 (add-rule :app-id "pavucontrol" :floating t)
 (add-rule :title "Picture-in-Picture" :floating t)
 ;; 任意の処理: (add-rule :app-id "foo" :fn (lambda (w) ...))
 
-;;; --- 猫: カーソルを追いかける (oneko)。実行中は Mod+: の入力欄から (toggle-neko) で出し入れできる
+;;; --- 猫: カーソルを追いかける (oneko)。実行中は上の neko コマンドか、Mod+: の入力欄の (toggle-neko) で出し入れできる
 ;; (push 'show-neko *startup-hooks*)
 
 ;;; --- 起動時に走らせるもの (バー、壁紙など)

@@ -1189,7 +1189,7 @@ DOC はショートカット一覧 (Mod+Shift+/) に出す説明。"
   (bind "Mod+e" (lambda () (run-or-focus *editor-app-id* *editor*))
         "エディタを開く (すでにあればフォーカス)")
   ;; シンボルで渡す: launcher.lisp を読まない (それより前の) reload でも、ここでエラーにならないように
-  (bind "Mod+space" 'show-launcher "アプリのランチャーを開く (起動中ならフォーカスする)")
+  (bind "Mod+space" 'show-launcher "アプリ (起動中ならフォーカス) やコマンドのランチャーを開く")
   (bind "Mod+Alt+p" #'cycle-output-mode "表示するモニターを切り替える (メインのみ / 両方 / サブのみ)")
   (bind "Mod+Shift+slash" #'show-help "このショートカット一覧を開く / 閉じる")
   (bind "Mod+colon" #'show-eval-prompt "Lisp の式を評価する")
