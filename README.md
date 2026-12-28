@@ -69,7 +69,8 @@ NixOS でセッションとして使う例:
 | キー | 動作 |
 |---|---|
 | `Mod+r` | ターミナル (`*terminal*`、既定 ghostty)。`*terminal-app-id*` のウィンドウがすでにあれば、新しく起動せずそれにフォーカス |
-| (すぐにもう一度) | `Mod+r` `Mod+w` `Mod+e` を続けて 2 回押す (`*double-press-seconds*`、既定 1 秒) と、押す前にいたフレームへそのウィンドウを持ってくる |
+| (すぐにもう一度) | ほかのアプリや空のフレームから `Mod+r` `Mod+w` `Mod+e` を続けて 2 回押す (`*double-press-seconds*`、既定 1 秒) と、押す前にいたフレームへそのウィンドウを持ってくる |
+| (同じアプリが複数) | すでにそのアプリにフォーカスしているときに `Mod+r` `Mod+w` `Mod+e` を押すと、そのアプリの次のウィンドウへ回る (開いた順) |
 | `Mod+w` / `Mod+e` | ブラウザ (`*browser*` 既定 Vivaldi) / エディタ (`*editor*` 既定 Emacs)。すでにあればフォーカス (`*browser-app-id*` `*editor-app-id*`) |
 | `Mod+space` | アプリのランチャー。`.desktop` のアプリ (`XDG_DATA_HOME` と `XDG_DATA_DIRS` の `applications/`) を一覧にする。そのアプリのウィンドウがすでにあれば、新しく起動せずにそれにフォーカスする (一覧では「起動中」と出て、先頭に直近に使った順で並ぶ)。絞り込みと操作は `Mod+l` と同じで、名前・説明のほか英語名や実行ファイル名でも絞り込める。Shift+Enter は起動中でも新しく起動、Ctrl+Enter は起動中のウィンドウをフォーカス中のフレームへ持ってくる。ウィンドウとアプリは app-id で結びつける (`StartupWMClass`、desktop file ID、実行ファイル名。`io.github.foo.bar` は `bar.desktop` とも合う)。`defcmd` で定義した[コマンド](#コマンド)も並び、選ぶと実行する |
 | `Mod+k` | ウィンドウを閉じる |

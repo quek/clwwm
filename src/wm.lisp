@@ -959,20 +959,33 @@ FN があればウィンドウを引数に呼ぶ。WORKSPACE は互換のため�
   "app-id が APP-ID のウィンドウ。親のないもの (アプリの本体) を優先し、その中で直近に使ったもの。"
   (find-window-if (lambda (w) (equal (win-app-id w) app-id))))
 
+(defun next-app-window (app-id)
+  "フォーカス中のウィンドウが APP-ID の本体で、ほかにも本体があるとき、その次のもの。なければ NIL。
+順番は開いた順 (*windows*) で、最後の次は最初に戻る (*mru* の順だと、フォーカスのたびに並びが変わって 2 つの間を往復してしまう)。"
+  (let* ((ws (remove-if-not (lambda (w) (and (equal (win-app-id w) app-id) (win-main-p w))) *windows*))
+         (tail (member *focused* ws)))
+    (when (and tail (rest ws))
+      (or (second tail) (first ws)))))
+
 (defun run-or-focus (app-id command &key pull)
   "app-id が APP-ID のウィンドウがすでにあれば (本体を優先し、直近に使ったものを) 前面に出してフォーカスする。
-すぐにもう一度押すと (*double-press-seconds*)、押す前にいたフレームへそのウィンドウを持ってくる。
+ほかのアプリや空のフレームから移ってきて、すぐにもう一度押すと (*double-press-seconds*)、押す前にいたフレームへそのウィンドウを持ってくる。
+それ以外で、すでにそのアプリにフォーカスしていて、ウィンドウが複数あれば、押すたびに次のウィンドウへ回る (開いた順)。
 PULL なら、最初から、フォーカス中のフレームへそのウィンドウを持ってくる。
 なければ COMMAND を起動する。"
-  (let ((w (find-app-window app-id)))
+  (let* ((w (find-app-window app-id))
+         (next (next-app-window app-id))
+         (origin (and w (double-press-p app-id w) (third *last-run-or-focus*))))
     (cond ((null w) (spawn command))
-          (pull (pull-window w))
-          ((double-press-p app-id w)
-           (let ((origin (third *last-run-or-focus*)))
-             (setf *last-run-or-focus* nil)
-             (when (and origin (fr-leaf-p origin) (frame-mon origin))
-               (focus-leaf origin))
-             (pull-window w)))
+          (pull (pull-window (or next w)))
+          ;; もう押す前のフレームにいるなら、持ってくるものがないので、巡回に回す
+          ((and origin (fr-leaf-p origin) (frame-mon origin) (not (eq origin (win-frame w))))
+           (setf *last-run-or-focus* nil)
+           (focus-leaf origin)
+           (pull-window w))
+          ;; 巡回の途中は 2 回押しにしない (続けて押しても回り続けるように)
+          (next (setf *last-run-or-focus* nil)
+                (focus-and-show next))
           (t (setf *last-run-or-focus* (list app-id (now-seconds) (focus-frame) w))
              (focus-and-show w)))))
 
@@ -1183,11 +1196,11 @@ DOC はショートカット一覧 (Mod+Shift+/) に出す説明。"
 (defun install-default-bindings ()
   (setf *bindings* '())
   (bind "Mod+r" (lambda () (run-or-focus *terminal-app-id* *terminal*))
-        "ターミナルを開く (すでにあればフォーカス)")
+        "ターミナルを開く (すでにあればフォーカス、複数あれば巡回)")
   (bind "Mod+w" (lambda () (run-or-focus *browser-app-id* *browser*))
-        "ブラウザを開く (すでにあればフォーカス)")
+        "ブラウザを開く (すでにあればフォーカス、複数あれば巡回)")
   (bind "Mod+e" (lambda () (run-or-focus *editor-app-id* *editor*))
-        "エディタを開く (すでにあればフォーカス)")
+        "エディタを開く (すでにあればフォーカス、複数あれば巡回)")
   ;; シンボルで渡す: launcher.lisp を読まない (それより前の) reload でも、ここでエラーにならないように
   (bind "Mod+space" 'show-launcher "アプリ (起動中ならフォーカス) やコマンドのランチャーを開く")
   (bind "Mod+Alt+p" #'cycle-output-mode "表示するモニターを切り替える (メインのみ / 両方 / サブのみ)")
