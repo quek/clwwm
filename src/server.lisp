@@ -231,6 +231,27 @@
         collect (color-array *border-color-unfocused*
                              (lambda (c) (wlr-scene-rect-create container 0 0 c)))))
 
+;; win 構造体のスロットは reload では増やせないので、別の表に持つ
+(defvar *refused-sizes* (make-hash-table :test 'eq :weakness :key)
+  "win -> 最後に送り直したときの (実際の幅 高さ 割り当てた幅 高さ)。割り当てどおりになったら消す。")
+
+(defun enforce-tiled-size (w)
+  "フレームに入っている (または全画面の) W が、割り当てと違う大きさで commit してきたら、configure を送り直す。
+クライアントは configure に従ったあとでも自分で大きさを変えられる (Vivaldi のポップアップウィンドウは幅だけ元に戻る)。
+放っておくと、フォーカスの変化などで次の configure が届くまで、フレームの一部にしか描かれない。
+端末のように文字単位に丸めるクライアントは割り当てどおりにならないので、同じ食い違いには 1 度しか送らない。
+浮動ウィンドウの大きさは、クライアントが自分で変えてよい。"
+  (when (and (win-mapped w) (win-sent-w w) (win-sent-h w)
+             (or (win-fullscreen w) (not (win-floating w))))
+    (let* ((geometry (cffi:inc-pointer (win-base w) +off-xdg-surface-geometry+))
+           (state (list (cffi:mem-aref geometry :int 2) (cffi:mem-aref geometry :int 3)
+                        (win-sent-w w) (win-sent-h w))))
+      (cond ((and (= (first state) (third state)) (= (second state) (fourth state)))
+             (remhash w *refused-sizes*))
+            ((not (equal state (gethash w *refused-sizes*)))
+             (setf (gethash w *refused-sizes*) state)
+             (wlr-xdg-surface-schedule-configure (win-base w)))))))
+
 (defun handle-new-toplevel (toplevel)
   (let* ((base (cffi:mem-ref toplevel :pointer +off-toplevel-base+))
          (surface (cffi:mem-ref base :pointer +off-xdg-surface-surface+))
@@ -247,8 +268,9 @@
        (list
         ;; 最初の commit に configure を返さないとクライアントが表示されない
         (cons (sig surface +off-surface-commit+)
-              (fn0 (when (cffi:mem-ref base :bool +off-xdg-surface-initial-commit+)
-                     (wlr-xdg-toplevel-set-size toplevel 0 0))))
+              (fn0 (if (cffi:mem-ref base :bool +off-xdg-surface-initial-commit+)
+                       (wlr-xdg-toplevel-set-size toplevel 0 0)
+                       (enforce-tiled-size w))))
         (cons (sig surface +off-surface-map+)
               (fn0 ;; ダイアログ (親あり) は浮動にする
                    (unless (cffi:null-pointer-p (cffi:mem-ref toplevel :pointer +off-toplevel-parent+))
