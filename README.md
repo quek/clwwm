@@ -205,6 +205,9 @@ Mod を使うキーバインドはコンポジタが先に処理するので、I
   `WLR_NO_HARDWARE_CURSORS=1` / `WLR_DRM_NO_ATOMIC=1` / `WLR_DRM_NO_MODIFIERS=1` を試す。
 - NVIDIA でゲームなどの全画面が真っ黒になるときは、`init.lisp` に `(setf *direct-scanout* nil)` (直接スキャンアウトを使わない。起動時だけ効く)。
   Wine / Proton のゲームのマウス視点 (相対ポインタ・ポインタ拘束) には対応している。
+- Wine / Proton のゲームを `Mod+F11` で全画面にしても、枠とタイトルバーの分だけ小さく描かれるとき: X11 のウィンドウは、
+  全画面にする前に 1px だけ縮めて、余白を計算し直させている。直らないときは、`Mod+F11` で解除してもう一度押す。
+  縮めたくなければ `(setf *fullscreen-nudge-ms* nil)`。
 
 ## 既知の制限
 

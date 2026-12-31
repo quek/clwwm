@@ -806,7 +806,32 @@ FN があればウィンドウを引数に呼ぶ。WORKSPACE は互換のため�
     (arrange)))
 
 
+;; ffi.lisp は reload の対象外なので、ここで宣言する
+(defwl "wl_client_get_credentials" wl-client-get-credentials :void
+  (client :pointer) (pid :pointer) (uid :pointer) (gid :pointer))
+
+(defun x11-window-p (w)
+  "W が X11 アプリのウィンドウ (クライアントが xwayland-satellite) なら T。"
+  (cffi:with-foreign-objects ((pid :int) (uid :uint32) (gid :uint32))
+    (wl-client-get-credentials
+     (wl-resource-get-client (cffi:mem-ref (win-surface w) :pointer +off-surface-resource+))
+     pid uid gid)
+    ;; comm は 15 文字で切れている。Nix のラッパー経由だと先頭に . が付く
+    (let ((comm (ignore-errors
+                 (with-open-file (in (format nil "/proc/~d/comm" (cffi:mem-ref pid :int)))
+                   (read-line in nil)))))
+      (and comm (search "xwayland-sat" comm) t))))
+
+(defun fullscreen-keeps-size-p (w)
+  "W を全画面にしても、クライアントに送る大きさが今と変わらないなら T。"
+  (multiple-value-bind (x y mw mh) (mon-box (win-monitor w))
+    (declare (ignore x y))
+    (and (eql (win-sent-w w) mw) (eql (win-sent-h w) mh))))
+
+(defvar *fullscreen-nudged* '() "1px 縮めて、全画面にするのを待っているウィンドウ (nudge-into-fullscreen)")
+
 (defun set-fullscreen (w on)
+  (setf *fullscreen-nudged* (remove w *fullscreen-nudged*))
   (let ((on (and on t)))
     (cond
       ((and on (not (win-fullscreen w)))
@@ -822,9 +847,44 @@ FN があればウィンドウを引数に呼ぶ。WORKSPACE は互換のため�
     (when on (raise-window w))
     (arrange)))
 
+;;; X11 アプリの全画面: 全画面にしても大きさが変わらないとき (フレームが 1 つだけ、またはモノクルのとき) は、
+;;; X サーバが ConfigureNotify を送らない。すると Wine は、枠とタイトルバーの分の余白を計算し直さず、
+;;; 描画領域がその分だけ小さいまま残る (黒い砂漠)。先に 1px だけ縮めて、大きさが変わるようにする。
+;;; キー操作のときだけ行う。全画面にしてから縮めたり、アプリからの要求のたびに縮めたりすると、
+;;; Wine が全画面の取り消しと要求を繰り返して止まらなくなる。
+(defvar *fullscreen-nudge-ms* 150
+  "X11 のウィンドウを 1px 縮めてから全画面にするまでの時間 (ミリ秒)。NIL なら縮めずに全画面にする。")
+(defvar *fullscreen-nudge-timer* nil)
+
+(defun finish-fullscreen-nudges ()
+  "縮めておいたウィンドウを全画面にする。待つ間に閉じたものは飛ばす。"
+  (dolist (w (shiftf *fullscreen-nudged* '()))
+    (when (member w *windows*) (set-fullscreen w t))))
+
+(cffi:defcallback fullscreen-nudge-callback :int ((data :pointer))
+  (declare (ignore data))
+  (handler-case (finish-fullscreen-nudges)
+    (serious-condition (e) (format *error-output* "~&clwwm: fullscreen error: ~a~%" e)))
+  0)
+
+(defun nudge-into-fullscreen (w)
+  "W を 1px 縮め、*fullscreen-nudge-ms* 後に全画面にする。続けて送ると 1 回の configure にまとまるので、間を空ける。"
+  (unless *fullscreen-nudge-timer*
+    (setf *fullscreen-nudge-timer*
+          (wl-event-loop-add-timer (wl-display-get-event-loop *display*)
+                                   (cffi:callback fullscreen-nudge-callback)
+                                   (cffi:null-pointer))))
+  (pushnew w *fullscreen-nudged*)
+  (wlr-xdg-toplevel-set-size (win-toplevel w) (win-sent-w w) (max 1 (1- (win-sent-h w))))
+  (wl-event-source-timer-update *fullscreen-nudge-timer* *fullscreen-nudge-ms*))
+
 (defun toggle-fullscreen ()
   (let ((w (focused-or-nil)))
-    (when w (set-fullscreen w (not (win-fullscreen w))))))
+    (cond ((null w))
+          ((and *fullscreen-nudge-ms* (not (win-fullscreen w))
+                (fullscreen-keeps-size-p w) (x11-window-p w))
+           (nudge-into-fullscreen w))
+          (t (set-fullscreen w (not (win-fullscreen w)))))))
 
 (defun toggle-monocle ()
   "モノクル (1 つずつ全面) とタイルを切り替える。"
